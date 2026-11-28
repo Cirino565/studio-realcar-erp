@@ -108,6 +108,8 @@ export type AppointmentDetails = {
   recorrenciaTotal?: number | null;
   createdAt?: string;
   updatedAt?: string;
+  /** Quem marcou (vazio nos agendamentos antigos). */
+  criadoPor?: string | null;
   cliente: ClienteAtendimentoDetalhes;
   profissional: {
     id: number;
@@ -780,6 +782,24 @@ export default function AppointmentDetailsModal({
                   <p className="truncate text-xs text-slate-500">{currentAppointment.profissional?.area || "Área não informada"}</p>
                 </div>
               </div>
+              {currentAppointment.createdAt ? (
+                <p className="mt-3 border-t border-slate-100 pt-2 text-[11px] text-slate-500">
+                  Marcado{currentAppointment.criadoPor ? (
+                    <>
+                      {" "}por <strong className="text-slate-700">{currentAppointment.criadoPor}</strong>
+                    </>
+                  ) : null}{" "}
+                  em{" "}
+                  {new Date(currentAppointment.createdAt).toLocaleString("pt-BR", {
+                    timeZone: "America/Sao_Paulo",
+                    day: "2-digit",
+                    month: "2-digit",
+                    year: "numeric",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </p>
+              ) : null}
             </section>
 
             {procedimentosAdicionais.length > 0 ? (

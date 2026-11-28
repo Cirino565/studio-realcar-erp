@@ -173,6 +173,8 @@ model Agendamento {
   // Pre-reserva (horario combinado no fim do atendimento, ainda sem
   // confirmacao): PENDENTE, CONFIRMADA ou LIBERADA. Nulo = agendamento normal.
   preReserva           String?
+  // Quem marcou (nome do usuario logado). Vazio nos agendamentos antigos.
+  criadoPor            String?
   createdAt            DateTime      @default(now())
   updatedAt            DateTime      @updatedAt
 

@@ -827,7 +827,7 @@ export async function converterLeadEmCliente(id: number) {
 
 export async function agendarAvaliacaoLead(dados: AgendarAvaliacaoLeadInput) {
   await requirePermission("marketing.gerenciar");
-  await requirePermission("agenda.gerenciar");
+  const usuarioAgenda = await requirePermission("agenda.gerenciar");
 
   if (!dados.leadId || !dados.profissionalId || !dados.data || !dados.hora) {
     throw new Error("Preencha profissional, data e horário da avaliação.");
@@ -937,6 +937,7 @@ export async function agendarAvaliacaoLead(dados: AgendarAvaliacaoLeadInput) {
           data: {
             ...dadosAgendamento,
             sinalPago: Boolean(dados.sinalPago),
+            criadoPor: usuarioAgenda.nome || usuarioAgenda.email || null,
           },
         });
 
