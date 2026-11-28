@@ -108,6 +108,8 @@ import {
 } from "../campanhas-resumo";
 
 type Props = {
+  /** Perdido so entra para reativar depois destes dias (Reativar perdidos). */
+  diasEsfriarReativacao?: number;
   leads: MarketingLead[];
   campanhas: MarketingCampanha[];
   procedimentosInteresse: string[];
@@ -542,6 +544,7 @@ function baixarCsv(leads: MarketingLead[]) {
 }
 
 export default function MarketingClient({
+  diasEsfriarReativacao = 7,
   leads,
   campanhas,
   procedimentosInteresse,
@@ -1670,6 +1673,7 @@ export default function MarketingClient({
                 isPending={isPending}
                 podeGerenciarMarketing={podeGerenciarMarketing}
                 podeGerenciarAgenda={podeGerenciarAgenda}
+                diasEsfriar={diasEsfriarReativacao}
               />
             ))}
             </section>
@@ -1794,7 +1798,9 @@ function PipelineColumn({
   isPending,
   podeGerenciarMarketing,
   podeGerenciarAgenda,
+  diasEsfriar = 7,
 }: {
+  diasEsfriar?: number;
   etapa: LeadEtapa;
   label: string;
   description: string;
@@ -1815,7 +1821,6 @@ function PipelineColumn({
   // Perdidos: "Para contato" = tem telefone e ainda nao recebeu a ultima
   // mensagem (Reativar perdidos). O resto (sem telefone ou ja recebeu e nao
   // voltou) fica no "Arquivo", fora do caminho.
-  const [visaoPerdidos, setVisaoPerdidos] = useState<"contato" | "arquivo">("contato");
   // Arquivo em 3 partes: falta a ultima mensagem / ja recebeu tudo / sem telefone.
   const [parteArquivo, setParteArquivo] = useState<"pendente" | "enviada" | "semTelefone">("pendente");
   const [marcadosAgora, setMarcadosAgora] = useState<Record<number, string>>({});
@@ -1824,19 +1829,39 @@ function PipelineColumn({
   const ultimaEm = (lead: MarketingLead) =>
     marcadosAgora[lead.id] ?? (lead.ultimaMensagemEm ? new Date(lead.ultimaMensagemEm).toISOString() : null);
   const perdidoParaContato = (lead: MarketingLead) => temTelefone(lead) && !lead.reativacaoEnviadaEm && !ultimaEm(lead);
-  const paraContato = etapa === "Perdido" ? leads.filter(perdidoParaContato) : leads;
+  // Mesma regra da tela Reativar perdidos: so entra quem ja "esfriou"
+  // (perdido ha mais de X dias). Os recentes ficam em "Esfriando".
+  const [agoraMs] = useState(() => Date.now());
+  const corteEsfriou = agoraMs - diasEsfriar * 24 * 60 * 60 * 1000;
+  const jaEsfriou = (lead: MarketingLead) => !lead.perdidoEm || new Date(lead.perdidoEm).getTime() <= corteEsfriou;
+  const liberaEm = (lead: MarketingLead) =>
+    lead.perdidoEm
+      ? new Date(new Date(lead.perdidoEm).getTime() + diasEsfriar * 24 * 60 * 60 * 1000).toLocaleDateString("pt-BR", {
+          day: "2-digit",
+          month: "2-digit",
+          timeZone: "America/Sao_Paulo",
+        })
+      : "";
+  const candidatos = etapa === "Perdido" ? leads.filter(perdidoParaContato) : leads;
+  const esfriando = etapa === "Perdido" ? candidatos.filter((lead) => !jaEsfriou(lead)) : [];
+  const paraContato = etapa === "Perdido" ? candidatos.filter(jaEsfriou) : leads;
+  const proximoEsfriando = esfriando
+    .filter((lead) => lead.perdidoEm)
+    .sort((a, b) => new Date(a.perdidoEm!).getTime() - new Date(b.perdidoEm!).getTime())[0];
   const arquivo = etapa === "Perdido" ? leads.filter((lead) => !perdidoParaContato(lead)) : [];
   const arquivoPendente = arquivo.filter((lead) => temTelefone(lead) && !ultimaEm(lead));
   const arquivoEnviada = arquivo.filter((lead) => Boolean(ultimaEm(lead)));
   const arquivoSemTelefone = arquivo.filter((lead) => !temTelefone(lead) && !ultimaEm(lead));
+  // Perdidos: quem vai receber a reativacao fica so na tela Reativar perdidos
+  // (aqui aparece o resumo). A lista desta coluna e o Arquivo.
   const daVisao =
-    etapa === "Perdido" && visaoPerdidos === "arquivo"
+    etapa === "Perdido"
       ? parteArquivo === "pendente"
         ? arquivoPendente
         : parteArquivo === "enviada"
           ? arquivoEnviada
           : arquivoSemTelefone
-      : paraContato;
+      : leads;
 
   function marcarUltima(ids: number[]) {
     const agora = new Date().toISOString();
@@ -1857,31 +1882,27 @@ function PipelineColumn({
       </div>
       {etapa === "Perdido" ? (
         <div className="mb-3 space-y-2">
-          <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1" role="group" aria-label="Perdidos">
-            {(
-              [
-                { valor: "contato", rotulo: `Para contato (${paraContato.length})` },
-                { valor: "arquivo", rotulo: `Arquivo (${arquivo.length})` },
-              ] as const
-            ).map((opcao) => (
-              <button
-                key={opcao.valor}
-                type="button"
-                onClick={() => {
-                  setVisaoPerdidos(opcao.valor);
-                  setQuantosVer(LEADS_ENCERRADOS_POR_VEZ);
-                }}
-                aria-pressed={visaoPerdidos === opcao.valor}
-                className={`h-8 rounded-lg text-xs font-semibold transition ${
-                  visaoPerdidos === opcao.valor ? "bg-white text-violet-700 shadow-sm" : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                {opcao.rotulo}
-              </button>
-            ))}
+          {/* Resumo da reativacao: o envio e feito so na tela Reativar perdidos. */}
+          <div className="rounded-2xl border border-violet-200 bg-violet-50 p-3">
+            <p className="text-sm font-bold text-violet-950">
+              {paraContato.length > 0
+                ? `${paraContato.length} pronto${paraContato.length === 1 ? "" : "s"} para reativar`
+                : "Ninguém pronto para reativar agora"}
+            </p>
+            <p className="mt-0.5 text-xs leading-5 text-violet-900/80">
+              {esfriando.length > 0
+                ? `${esfriando.length} esfriando (perdidos há menos de ${diasEsfriar} dias)${proximoEsfriando ? ` · o próximo entra em ${liberaEm(proximoEsfriando)}` : ""}.`
+                : `Quem é perdido entra para reativar depois de ${diasEsfriar} dias.`}
+            </p>
+            <Link
+              href="/marketing/reativacao"
+              className="mt-2 flex h-10 items-center justify-center gap-2 rounded-xl bg-violet-600 px-3 text-sm font-bold text-white hover:bg-violet-700"
+            >
+              <MessageCircle className="size-4" /> Ir para Reativar perdidos
+            </Link>
           </div>
-          {visaoPerdidos === "arquivo" ? (
-            <div className="flex flex-wrap gap-1.5">
+          <p className="pt-1 text-xs font-bold text-slate-700">Arquivo ({arquivo.length})</p>
+          <div className="flex flex-wrap gap-1.5">
               {(
                 [
                   { valor: "pendente", rotulo: `Falta a última (${arquivoPendente.length})` },
@@ -1906,18 +1927,15 @@ function PipelineColumn({
                   {opcao.rotulo}
                 </button>
               ))}
-            </div>
-          ) : null}
+          </div>
           <p className="text-[11px] leading-4 text-slate-500">
-            {visaoPerdidos === "contato"
-              ? "Têm telefone e ainda não receberam a mensagem de reativação."
-              : parteArquivo === "pendente"
+            {parteArquivo === "pendente"
                 ? "Já receberam a reativação e não voltaram. Mandou a última pelo botão do WhatsApp? Ela fica marcada e o botão fica cinza."
                 : parteArquivo === "enviada"
                   ? "Já receberam a última mensagem. Não mandar de novo."
                   : "Sem telefone: não dá para mandar mensagem."}
           </p>
-          {visaoPerdidos === "arquivo" && parteArquivo === "pendente" && arquivoPendente.length > 0 && podeGerenciarMarketing ? (
+          {parteArquivo === "pendente" && arquivoPendente.length > 0 && podeGerenciarMarketing ? (
             <button
               type="button"
               disabled={marcandoTodos}
@@ -1935,14 +1953,6 @@ function PipelineColumn({
               {marcandoTodos ? "Marcando..." : `Já mandei para todos estes (${arquivoPendente.length})`}
             </button>
           ) : null}
-          {visaoPerdidos === "contato" && paraContato.length > 0 ? (
-            <Link
-              href="/marketing/reativacao"
-              className="flex h-10 items-center justify-center gap-2 rounded-xl bg-violet-600 px-3 text-sm font-bold text-white hover:bg-violet-700"
-            >
-              <MessageCircle className="size-4" /> Mandar a última mensagem
-            </Link>
-          ) : null}
         </div>
       ) : total > 0 ? (
         <div className="mb-3 rounded-2xl border border-white/[0.08] bg-black/10 px-3 py-2 text-xs text-slate-400">Valor previsto: <strong className="text-slate-100">{formatarMoeda(total)}</strong></div>
@@ -1957,7 +1967,7 @@ function PipelineColumn({
             lead={lead}
             onMessage={(item) => {
               // No Arquivo, mandar pelo WhatsApp ja marca como "ultima mensagem".
-              if (etapa === "Perdido" && visaoPerdidos === "arquivo" && podeGerenciarMarketing) {
+              if (etapa === "Perdido" && podeGerenciarMarketing) {
                 void marcarUltima([item.id]).catch(() => undefined);
               }
               onMessage(item);

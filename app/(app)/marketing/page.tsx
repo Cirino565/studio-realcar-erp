@@ -411,9 +411,14 @@ export default async function MarketingPage() {
   });
 
   const procedimentosInteresse = procedimentosInteresseBase.map((item) => item.nome);
+  // Dias para o perdido "esfriar" antes da reativacao (mesma regra da tela Reativar).
+  const configReativacao = await prisma.configuracaoClinica.findFirst({
+    select: { reativacaoDiasEsfriar: true },
+  });
 
   return (
     <MarketingClient
+      diasEsfriarReativacao={configReativacao?.reativacaoDiasEsfriar ?? 7}
       leads={leads}
       vinculosClique={calcularVinculosClique(leads)}
       campanhas={campanhas}
