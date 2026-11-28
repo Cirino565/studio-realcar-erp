@@ -32,6 +32,7 @@ import {
 } from "@/lib/vendas";
 import { revalidatePath } from "next/cache";
 import type { Prisma } from "@prisma/client";
+import { avisarNovoAgendamento } from "@/lib/aviso-agendamento";
 
 type ClienteNovoAgendamento = {
   nome: string;
@@ -909,6 +910,7 @@ export async function criarAgendamento(
   }
 
   const serieId = datas.length > 1 ? randomUUID() : null;
+  let clienteDoAviso: number | null = null;
 
   await prisma.$transaction(async (tx) => {
     let clienteId = dados.clienteId;
@@ -1053,7 +1055,20 @@ export async function criarAgendamento(
       procedimento: dados.procedimento,
       naturezaAtendimento,
     });
+    clienteDoAviso = clienteId!;
   });
+
+  // Aviso no celular de quem usa o sistema (menos de quem marcou). Nao espera:
+  // a marcacao fica pronta na hora.
+  if (clienteDoAviso) {
+    void avisarNovoAgendamento({
+      clienteId: clienteDoAviso,
+      data: datas[0],
+      quantidade: datas.length,
+      usuarioEmail: usuarioAtual.email,
+      usuarioNome: usuarioAtual.nome,
+    });
+  }
 
   revalidatePath("/agenda");
   revalidatePath("/clientes");

@@ -5,6 +5,7 @@ import { requirePermission } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { diaValido, diasEntre, distribuirValor } from "@/lib/gasto-google-ads";
 import { SINAL_PADRAO, sincronizarSinalNoTx } from "@/lib/sinal";
+import { avisarNovoAgendamento } from "@/lib/aviso-agendamento";
 import { revalidatePath } from "next/cache";
 import type { LeadEtapa } from "@/app/(app)/marketing/types";
 
@@ -987,6 +988,14 @@ export async function agendarAvaliacaoLead(dados: AgendarAvaliacaoLeadInput) {
   revalidatePath("/clientes");
   revalidatePath(`/clientes/${resultado.clienteId}`);
   revalidatePath("/");
+
+  // Aviso no celular de quem usa o sistema (menos de quem marcou).
+  void avisarNovoAgendamento({
+    clienteId: resultado.clienteId,
+    data: dataHora,
+    usuarioEmail: usuarioAgenda.email,
+    usuarioNome: usuarioAgenda.nome,
+  });
 
   return resultado;
 }

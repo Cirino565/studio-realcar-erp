@@ -1,8 +1,9 @@
 "use client";
 
-import { Bell, CalendarDays, LogOut } from "lucide-react";
+import { CalendarDays, LogOut } from "lucide-react";
 
 import { logout } from "@/actions/auth.actions";
+import AvisosCelular from "@/components/layout/AvisosCelular";
 import ThemeToggle from "@/components/layout/ThemeToggle";
 
 export default function Header() {
@@ -50,13 +51,7 @@ export default function Header() {
       <div className="flex shrink-0 items-center gap-2">
         <ThemeToggle />
 
-        <button
-          type="button"
-          aria-label="Notificações"
-          className="app-header-action flex size-9 items-center justify-center rounded-xl border transition"
-        >
-          <Bell className="size-4" />
-        </button>
+        <AvisosCelular />
 
         <form action={logout}>
           <button

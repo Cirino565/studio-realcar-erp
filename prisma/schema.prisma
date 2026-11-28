@@ -1047,3 +1047,24 @@ model ClienteAnamneseResposta {
 
   @@index([anamneseId])
 }
+
+// Avisos no celular (Web Push). Chaves geradas uma vez pelo proprio sistema.
+model PushChave {
+  id        Int      @id @default(1)
+  publica   String
+  privada   String
+  createdAt DateTime @default(now())
+}
+
+// Cada aparelho que ativou os avisos (no sininho do topo).
+model PushInscricao {
+  id           Int      @id @default(autoincrement())
+  endpoint     String   @unique
+  p256dh       String
+  auth         String
+  usuarioEmail String?
+  usuarioNome  String?
+  aparelho     String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+}
