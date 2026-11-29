@@ -187,6 +187,31 @@ export function normalizeBrazilianPhone(phone?: string | null) {
   return `55${onlyDigits}`;
 }
 
+// Cuidados antes da depilacao a laser: vao junto da confirmacao/lembrete
+// sempre que o procedimento for de depilacao (ninguem precisa lembrar).
+const CUIDADOS_PRE_DEPILACAO = [
+  "*CUIDADOS PRÉ-DEPILAÇÃO A LASER*",
+  "",
+  "• Evite exposição solar e bronzeamento antes da sessão.",
+  "• Não utilize cera, pinça ou outros métodos que arranquem os pelos pela raiz.",
+  "• Raspe os pelos com lâmina, preferencialmente 24 horas antes.",
+  "• Compareça com a pele limpa, sem cremes, óleos ou desodorantes na região.",
+  "• Evite esfoliações e produtos irritantes nos dias anteriores.",
+  "• Informe sobre medicamentos em uso, alterações na pele ou procedimentos recentes.",
+  "• Não realize a sessão se a pele estiver queimada, irritada ou lesionada sem avaliação profissional.",
+  "",
+  "Em caso de dúvidas, entre em contato antes da sessão.",
+].join("\n");
+
+/** O procedimento e de depilacao? (Depilação, depilacao, DEPILAÇÃO a laser...) */
+export function procedimentoEhDepilacao(procedimento?: string | null) {
+  return (procedimento || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .includes("depila");
+}
+
 export function buildWhatsAppMessage({
   template,
   clientName,
@@ -206,6 +231,9 @@ export function buildWhatsAppMessage({
     returnVisit: `Olá, ${firstName}! Tudo bem?\n\nPassando para lembrar que podemos programar seu retorno/manutenção do procedimento de ${procedure} no ${clinicName}.\n\nQuando quiser, me chama por aqui para vermos o melhor horário para você.`,
   };
 
+  if ((template === "confirmation" || template === "reminder") && procedimentoEhDepilacao(procedure)) {
+    return `${templates[template]}\n\n${CUIDADOS_PRE_DEPILACAO}`;
+  }
   return templates[template];
 }
 

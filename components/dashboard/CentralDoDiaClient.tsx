@@ -16,6 +16,8 @@ type ConfirmacaoItem = {
   procedimento: string;
   horario: string;
   profissional: string | null;
+  /** Depilacao: a mensagem ja leva os cuidados pre-depilacao. */
+  comCuidadosDepilacao?: boolean;
   whatsappUrl: string;
 };
 
@@ -94,6 +96,11 @@ export default function CentralDoDiaClient({
               <p className="mt-0.5 truncate text-sm text-slate-500">
                 {item.procedimento}
               </p>
+              {item.comCuidadosDepilacao ? (
+                <p className="mt-1 text-[11px] font-semibold text-violet-700">
+                  + cuidados pré-depilação na mensagem
+                </p>
+              ) : null}
               <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-semibold text-slate-600">
                 <span className="rounded-lg bg-violet-50 px-2 py-1 text-violet-700">
                   {item.horario}

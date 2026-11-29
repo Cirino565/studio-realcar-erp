@@ -8,6 +8,7 @@ import {
   buildReactivationWhatsAppMessage,
   buildWhatsAppMessage,
   buildWhatsAppUrl,
+  procedimentoEhDepilacao,
 } from "@/lib/whatsapp";
 import {
   Activity,
@@ -765,6 +766,7 @@ export default async function Home() {
     procedimento: formatarProcedimentoAgendamento(agendamento),
     horario: horarioConfirmacao(agendamento.data),
     profissional: agendamento.profissional?.nome || null,
+    comCuidadosDepilacao: procedimentoEhDepilacao(formatarProcedimentoAgendamento(agendamento)),
     whatsappUrl: buildWhatsAppUrl(
       agendamento.cliente.whatsapp || agendamento.cliente.telefone,
       buildWhatsAppMessage({
