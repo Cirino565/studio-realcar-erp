@@ -48,7 +48,14 @@ export async function middleware(req: NextRequest) {
   // liberar somente este caminho exato.
   const isGastoGoogleAds = pathname === "/api/marketing/gasto-google-ads";
 
-  if (isBackupAutomatico || isCapturaClique || isExportarConversoes || isGastoGoogleAds) {
+  // Avisos da Telnyx (respostas das clientes no WhatsApp automatico). Tem sua
+  // propria autenticacao: assinatura Ed25519 conferida com TELNYX_PUBLIC_KEY.
+  //
+  // IMPORTANTE:
+  // liberar somente este caminho exato.
+  const isWebhookWhatsapp = pathname === "/api/whatsapp/webhook";
+
+  if (isBackupAutomatico || isCapturaClique || isExportarConversoes || isGastoGoogleAds || isWebhookWhatsapp) {
     return securityHeaders(NextResponse.next());
   }
 

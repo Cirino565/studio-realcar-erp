@@ -26,12 +26,15 @@ type Props = {
   // "amanhã" ou "segunda (26/10)" quando domingo/feriado ficam no meio.
   rotuloDia?: string;
   podeGerenciarAgenda: boolean;
+  /** WhatsApp automatico ligado: as confirmacoes saem sozinhas a partir desta hora. */
+  envioAutomaticoHora?: number | null;
 };
 
 export default function CentralDoDiaClient({
   confirmacoes,
   rotuloDia = "amanhã",
   podeGerenciarAgenda,
+  envioAutomaticoHora = null,
 }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -75,6 +78,12 @@ export default function CentralDoDiaClient({
 
   return (
     <div className="space-y-2.5">
+      {envioAutomaticoHora !== null ? (
+        <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+          Envio automático ligado: a confirmação sai sozinha a partir das {envioAutomaticoHora}h. Quem tocar em
+          &quot;Confirmo&quot; já passa para Confirmados; quem pedir para remarcar gera um aviso no celular.
+        </p>
+      ) : null}
       {erro ? (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">
           {erro}

@@ -35,6 +35,7 @@ import FilaComercialClient from "@/components/dashboard/FilaComercialClient";
 import ReativacaoClient from "@/components/dashboard/ReativacaoClient";
 import PedirAvaliacaoClient from "@/components/dashboard/PedirAvaliacaoClient";
 import { CATEGORIA_AVALIACAO_GOOGLE } from "@/lib/avaliacao-google";
+import { horaEnvioConfirmacao, modoConfirmacaoAutomatica } from "@/lib/whatsapp-api";
 import { WhatsAppLink } from "@/components/ui/whatsapp-link";
 import { WhatsAppEnviado } from "@/components/ui/whatsapp-enviado";
 import { lerProcedimentosExtras, nomesParaMensagem } from "@/lib/procedimentos-extras";
@@ -1079,6 +1080,7 @@ export default async function Home() {
                 rotuloDia={rotuloDiaConfirmacao}
                 confirmacoes={confirmacoes}
                 podeGerenciarAgenda={podeGerenciarAgenda}
+                envioAutomaticoHora={modoConfirmacaoAutomatica() === "ligado" ? horaEnvioConfirmacao() : null}
               />
             </div>
           </div>

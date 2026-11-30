@@ -1068,3 +1068,17 @@ model PushInscricao {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @default(now()) @updatedAt
 }
+
+// WhatsApp automatico (Telnyx): avisos recebidos e envios de teste.
+model WhatsappEvento {
+  id            Int      @id @default(autoincrement())
+  mensagemId    String?  @unique
+  tipo          String
+  telefone      String?
+  agendamentoId Int?
+  acao          String?
+  bruto         String
+  createdAt     DateTime @default(now())
+
+  @@index([createdAt])
+}

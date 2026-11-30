@@ -1,0 +1,161 @@
+import { prisma } from "@/lib/prisma";
+import { janelaConfirmacao } from "@/lib/janela-confirmacao";
+import { lerProcedimentosExtras, nomesParaMensagem } from "@/lib/procedimentos-extras";
+import {
+  enviarConfirmacaoWhatsapp,
+  horaEnvioConfirmacao,
+  modoConfirmacaoAutomatica,
+} from "@/lib/whatsapp-api";
+
+// Confirmacao da vespera enviada sozinha pelo WhatsApp oficial.
+// Usa a mesma regra do "Confirmar amanha" do Dashboard (no sabado ja vao os
+// de segunda; feriado pula) e o mesmo registro: quem recebeu fica cinza la.
+
+const FUSO = "America/Sao_Paulo";
+const CATEGORIA = "Confirmação de agendamento";
+const LIMITE_POR_RODADA = 60;
+
+function agoraSaoPaulo() {
+  const partes = new Intl.DateTimeFormat("en-CA", {
+    timeZone: FUSO,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date());
+  const valor = (tipo: string) => partes.find((parte) => parte.type === tipo)?.value ?? "";
+  return { hojeISO: `${valor("year")}-${valor("month")}-${valor("day")}`, hora: Number(valor("hour")) };
+}
+
+function inicioDia(dataISO: string) {
+  return new Date(`${dataISO}T00:00:00-03:00`);
+}
+
+function primeiroNome(nome: string) {
+  const primeiro = nome.trim().split(/\s+/)[0] || "";
+  return primeiro ? primeiro.charAt(0).toLocaleUpperCase("pt-BR") + primeiro.slice(1).toLocaleLowerCase("pt-BR") : "";
+}
+
+function procedimentoDaMensagem(agendamento: {
+  procedimento: string;
+  procedimentosExtras: string | null;
+  naturezaAtendimento: string | null;
+}) {
+  return agendamento.naturezaAtendimento === "RETORNO"
+    ? `Retorno, ${agendamento.procedimento}`
+    : nomesParaMensagem(agendamento.procedimento, lerProcedimentosExtras(agendamento.procedimentosExtras));
+}
+
+/**
+ * Manda as confirmacoes que faltam. Seguro rodar varias vezes: quem ja tem a
+ * confirmacao registrada nao recebe de novo.
+ */
+export async function enviarConfirmacoesPendentes() {
+  const modo = modoConfirmacaoAutomatica();
+  if (modo === "desligado") return { enviados: 0, motivo: "desligado" };
+
+  const { hojeISO, hora } = agoraSaoPaulo();
+  // So em horario comercial (nada de mensagem de madrugada).
+  if (hora < horaEnvioConfirmacao() || hora >= 20) return { enviados: 0, motivo: "fora do horário" };
+
+  // Hoje e dia sem atendimento? Entao ninguem manda (como no Dashboard).
+  const janela = janelaConfirmacao(hojeISO);
+  const inicio = inicioDia(janela.inicioISO);
+  const fim = inicioDia(janela.fimExclusivoISO);
+
+  if (modo === "teste") {
+    // Modo teste: uma unica mensagem por dia, para o numero de teste.
+    const jaTestou = await prisma.whatsappEvento.count({
+      where: { tipo: "teste-enviado", createdAt: { gte: inicioDia(hojeISO) } },
+    });
+    if (jaTestou > 0) return { enviados: 0, motivo: "teste já enviado hoje" };
+  }
+
+  const agendamentos = await prisma.agendamento.findMany({
+    where: {
+      data: { gte: inicio, lt: fim },
+      status: "Agendado",
+      comunicacoes: {
+        none: {
+          categoria: CATEGORIA,
+          createdAt: { gte: new Date(inicioDia(hojeISO).getTime() - 3 * 24 * 60 * 60 * 1000) },
+        },
+      },
+    },
+    select: {
+      id: true,
+      data: true,
+      procedimento: true,
+      procedimentosExtras: true,
+      naturezaAtendimento: true,
+      clienteId: true,
+      cliente: { select: { nome: true, whatsapp: true, telefone: true } },
+    },
+    orderBy: { data: "asc" },
+    take: modo === "teste" ? 1 : LIMITE_POR_RODADA,
+  });
+
+  let enviados = 0;
+  for (const agendamento of agendamentos) {
+    const telefoneCliente = agendamento.cliente.whatsapp || agendamento.cliente.telefone;
+    const destino = modo === "teste" ? process.env.WHATSAPP_TELEFONE_TESTE! : telefoneCliente;
+    if (!destino) continue;
+
+    const procedimento = procedimentoDaMensagem(agendamento);
+    const resultado = await enviarConfirmacaoWhatsapp({
+      agendamentoId: agendamento.id,
+      telefone: destino,
+      primeiroNome: primeiroNome(agendamento.cliente.nome),
+      procedimento,
+      data: new Intl.DateTimeFormat("pt-BR", {
+        weekday: "long",
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        timeZone: FUSO,
+      }).format(agendamento.data),
+      horario: new Intl.DateTimeFormat("pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+        timeZone: FUSO,
+      }).format(agendamento.data),
+    });
+
+    if (modo === "teste") {
+      await prisma.whatsappEvento.create({
+        data: {
+          tipo: "teste-enviado",
+          telefone: destino,
+          agendamentoId: agendamento.id,
+          acao: resultado.ok ? `enviado (${resultado.template})` : `erro: ${resultado.erro}`,
+          bruto: "{}",
+        },
+      });
+      if (resultado.ok) enviados += 1;
+      break;
+    }
+
+    if (!resultado.ok) continue;
+    const agora = new Date();
+    await prisma.comunicacaoRegistro.create({
+      data: {
+        clienteId: agendamento.clienteId,
+        agendamentoId: agendamento.id,
+        destinatarioNome: agendamento.cliente.nome,
+        telefone: telefoneCliente,
+        categoria: CATEGORIA,
+        canal: "WhatsApp",
+        mensagem: `Confirmação automática (${resultado.template}): ${procedimento}`,
+        status: "Enviada",
+        usuario: "Envio automático",
+        abertoEm: agora,
+        enviadoEm: agora,
+      },
+    });
+    enviados += 1;
+  }
+
+  return { enviados, motivo: modo };
+}
