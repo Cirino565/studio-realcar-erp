@@ -8,6 +8,13 @@ import { finalTelefone } from "@/lib/whatsapp-api";
 
 const FUSO = "America/Sao_Paulo";
 
+/** Guarda um aviso que nao passou na assinatura (so para conferir; nada e feito). */
+export async function registrarAvisoNaoAssinado(corpo: string, motivo: string) {
+  await prisma.whatsappEvento
+    .create({ data: { tipo: "nao-assinado", acao: `ignorado: ${motivo}`, bruto: corpo.slice(0, 20000) } })
+    .catch(() => undefined);
+}
+
 /** Assinatura da Telnyx (Ed25519 sobre "timestamp|corpo"). */
 export function assinaturaTelnyxValida(corpo: string, assinatura: string | null, timestamp: string | null) {
   const chavePublica = process.env.TELNYX_PUBLIC_KEY;
@@ -33,17 +40,44 @@ function normalizar(valor: string) {
   return valor.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 
+type MensagemMeta = { id?: string; from?: string };
 type Evento = {
+  event_type?: string;
   data?: {
     event_type?: string;
     id?: string;
     payload?: {
       id?: string;
       direction?: string;
-      from?: { phone_number?: string };
+      from?: { phone_number?: string } | string;
+      messages?: MensagemMeta[];
     };
   };
+  // Formato da Meta (webhook da conta do WhatsApp): entry[].changes[].value.messages[]
+  entry?: { changes?: { field?: string; value?: { messages?: MensagemMeta[]; statuses?: unknown[] } }[] }[];
 };
+
+/**
+ * Le o aviso nos dois formatos possiveis: o da Telnyx (data.payload) e o da
+ * Meta repassado pela conta do WhatsApp (entry/changes/value/messages).
+ */
+function lerEvento(evento: Evento) {
+  const payload = evento.data?.payload;
+  const mensagemMeta =
+    evento.entry?.flatMap((item) => item.changes ?? []).flatMap((mudanca) => mudanca.value?.messages ?? [])[0] ??
+    payload?.messages?.[0];
+  const tipo =
+    texto(evento.data?.event_type) ||
+    texto(evento.event_type) ||
+    (evento.entry ? (mensagemMeta ? "meta.message.received" : "meta.status") : "desconhecido");
+  const deTelnyx = typeof payload?.from === "string" ? payload.from : texto(payload?.from?.phone_number);
+  const telefone = deTelnyx || texto(mensagemMeta?.from) || null;
+  const mensagemId = texto(mensagemMeta?.id) || texto(payload?.id) || texto(evento.data?.id) || null;
+  // Mensagem recebida da cliente (nao status de entrega nem envio nosso).
+  const recebida =
+    payload?.direction !== "outbound" && (Boolean(mensagemMeta) || /received|inbound/i.test(tipo));
+  return { tipo, telefone, mensagemId, recebida };
+}
 
 /**
  * Trata um aviso da Telnyx. Guarda o aviso bruto (para o primeiro teste) e,
@@ -57,10 +91,7 @@ export async function processarEventoWhatsapp(corpo: string) {
     return { acao: "ignorado (json invalido)" };
   }
 
-  const tipo = texto(evento.data?.event_type) || "desconhecido";
-  const payload = evento.data?.payload;
-  const mensagemId = texto(payload?.id) || texto(evento.data?.id) || null;
-  const telefone = texto(payload?.from?.phone_number) || null;
+  const { tipo, telefone, mensagemId, recebida } = lerEvento(evento);
 
   // Mesmo aviso duas vezes? So o primeiro conta.
   if (mensagemId) {
@@ -71,7 +102,7 @@ export async function processarEventoWhatsapp(corpo: string) {
   let acao = "registrado";
   let agendamentoId: number | null = null;
 
-  if (tipo === "message.received" && payload?.direction !== "outbound") {
+  if (recebida) {
     // O formato do clique no botao muda conforme a plataforma: procura o codigo
     // CONFIRMAR:id / REMARCAR:id em qualquer lugar do aviso, e se nao houver,
     // o texto do botao ("Confirmo" / "Preciso remarcar").
