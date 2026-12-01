@@ -4309,6 +4309,17 @@ function AgendarAvaliacaoModal({
   const disponiveis = horarios.filter((item) => item.disponivel);
   const encaixesDisponiveis = disponiveis.filter((item) => item.encaixe);
   const ocupados = horarios.filter((item) => !item.disponivel).slice(0, 8);
+  // Duracao em texto ("5h", "1h30") e o horario em que o atendimento terminaria.
+  const minutosAtendimento = Number(duracao) || 30;
+  const duracaoTexto =
+    minutosAtendimento >= 60
+      ? `${Math.floor(minutosAtendimento / 60)}h${minutosAtendimento % 60 ? String(minutosAtendimento % 60).padStart(2, "0") : ""}`
+      : `${minutosAtendimento} min`;
+  const terminaria = (hora: string) => {
+    const [h, m] = hora.split(":").map(Number);
+    const total = h * 60 + m + minutosAtendimento;
+    return `${String(Math.floor(total / 60) % 24).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+  };
 
   function escolherServico(id: string) {
     setServicoId(id);
@@ -4507,9 +4518,17 @@ function AgendarAvaliacaoModal({
                 <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
                   Também indisponíveis
                 </p>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  Horários ocupados, bloqueados ou reservados pelo intervalo padrão de 30 min.
+                <p className="mt-0.5 text-xs leading-5 text-slate-500">
+                  Com {duracaoTexto} de atendimento, começar nestes horários faria a sessão terminar em cima
+                  de outro compromisso (ou sem o intervalo de 30 min). Ao lado: até que horas iria e com o
+                  que bateria.
                 </p>
+                {minutosAtendimento >= 180 ? (
+                  <p className="mt-1 text-xs font-semibold text-amber-700">
+                    A duração está em {duracaoTexto}. Se estiver errada, corrija no campo &quot;Duração&quot; e
+                    os horários livres mudam na hora.
+                  </p>
+                ) : null}
               </div>
 
               <span className="shrink-0 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600 dark:border-white/[0.10] dark:bg-white/[0.06] dark:text-slate-300">
@@ -4527,9 +4546,15 @@ function AgendarAvaliacaoModal({
                       : "border-slate-200 bg-white text-slate-600 dark:border-white/[0.10] dark:bg-white/[0.05] dark:text-slate-300"
                   }`}
                 >
-                  <span className="font-bold">{item.hora}</span>
+                  <span className="font-bold">
+                    {item.hora}–{terminaria(item.hora)}
+                  </span>
                   <span className={item.tipo === "intervalo" ? "text-amber-500" : "text-slate-400"}>·</span>
-                  <span>{item.motivo || "indisponível"}</span>
+                  <span>
+                    {item.tipo === "intervalo"
+                      ? item.motivo || "sem o intervalo de 30 min"
+                      : `bate com ${item.motivo || "outro compromisso"}`}
+                  </span>
                 </span>
               ))}
             </div>
