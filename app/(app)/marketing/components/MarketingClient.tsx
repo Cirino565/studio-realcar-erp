@@ -2439,6 +2439,19 @@ function CampanhasView({
     );
   }, [campanhas, movimentos, leads, clientes, periodo]);
 
+  // Orcamento: compara sempre o gasto dos ULTIMOS 30 DIAS (nao o total desde o
+  // inicio, que so cresce em campanha continua), qualquer que seja o filtro.
+  const gasto30Dias = useMemo(() => {
+    const trinta = periodoDoAtalho("30d");
+    const { inicio, fim } = limitesDoPeriodo(trinta.de, trinta.ate);
+    return new Map(
+      campanhas.map((campanha) => [
+        campanha.id,
+        calcularMetricasPeriodo({ campanhaId: campanha.id, inicio, fim, movimentos, leads, clientes }).custoReal,
+      ]),
+    );
+  }, [campanhas, movimentos, leads, clientes]);
+
   const visiveis = useMemo(
     () => (situacao === "Todas" ? campanhas : campanhas.filter((campanha) => campanha.status === situacao)),
     [campanhas, situacao],
@@ -2562,6 +2575,7 @@ function CampanhasView({
                 key={campanha.id}
                 campanha={campanha}
                 m={metricasPeriodo.get(campanha.id) ?? METRICAS_PERIODO_VAZIAS}
+                gasto30={gasto30Dias.get(campanha.id) ?? 0}
                 podeGerenciar={podeGerenciar}
                 disabled={isPending || pendingLocal}
                 onEditar={() => onEditar(campanha)}
@@ -2607,7 +2621,7 @@ function CampanhasView({
               const etiqueta = etiquetaDaCampanha(m);
               const custoCliente = custoPor(m.custoReal, m.clientes);
               const custoLead = custoPor(m.custoReal, m.leads);
-              const passouOrcamento = campanha.investimento > 0 && campanha.metricas.custoReal > campanha.investimento;
+              const gasto30 = gasto30Dias.get(campanha.id) ?? 0;
               return (
                 <tr key={campanha.id} className="text-slate-300 hover:bg-white/[0.035]">
                   <td className="max-w-[300px] px-5 py-4">
@@ -2637,7 +2651,7 @@ function CampanhasView({
                   <td className="px-5 py-4">
                     <p className="text-rose-200">{formatarMoeda(m.custoReal)}</p>
                     {campanha.investimento > 0 ? <p className="mt-1 text-xs text-slate-500">Orçamento {formatarMoeda(campanha.investimento)}</p> : null}
-                    {passouOrcamento ? <p className="mt-0.5 text-xs font-semibold text-amber-600 dark:text-amber-300">Gasto total passou do orçamento</p> : null}
+                    <AvisoOrcamento orcamento={campanha.investimento} gasto30={gasto30} className="mt-0.5 text-xs" />
                   </td>
                   <td className="px-5 py-4">{custoCliente === null ? "—" : formatarMoeda(custoCliente)}</td>
                   <td className="px-5 py-4">{custoLead === null ? "—" : formatarMoeda(custoLead)}</td>
@@ -2756,7 +2770,25 @@ function CampanhasView({
   );
 }
 
-function CartaoCampanha({ campanha, m, podeGerenciar, disabled, onEditar, onVincularCliente, onLancarCusto, onVincularReceita, onVerReceita, funil, onVerPessoas, onExcluir }: {
+/**
+ * Orcamento x gasto dos ultimos 30 dias: vermelho se passou, verde se esta
+ * dentro. Sem orcamento cadastrado, nao mostra nada.
+ */
+function AvisoOrcamento({ orcamento, gasto30, className = "" }: { orcamento: number; gasto30: number; className?: string }) {
+  if (!(orcamento > 0)) return null;
+  const passou = gasto30 > orcamento;
+  return (
+    <p className={`font-semibold ${passou ? "text-rose-600 dark:text-rose-300" : "text-emerald-600 dark:text-emerald-300"} ${className}`}>
+      {passou
+        ? `Últimos 30 dias: gasto de ${formatarMoeda(gasto30)} passou do orçamento`
+        : `Últimos 30 dias: ${formatarMoeda(gasto30)} gastos, dentro do orçamento`}
+    </p>
+  );
+}
+
+function CartaoCampanha({ campanha, m, gasto30, podeGerenciar, disabled, onEditar, onVincularCliente, onLancarCusto, onVincularReceita, onVerReceita, funil, onVerPessoas, onExcluir }: {
+  /** Gasto dos ultimos 30 dias (base do aviso de orcamento). */
+  gasto30: number;
   funil?: { fecharam: number; agendados: number; conversa: number; perdidos: number };
   onVerPessoas: () => void;
   campanha: MarketingCampanha;
@@ -2773,7 +2805,6 @@ function CartaoCampanha({ campanha, m, podeGerenciar, disabled, onEditar, onVinc
   const etiqueta = etiquetaDaCampanha(m);
   const custoCliente = custoPor(m.custoReal, m.clientes);
   const custoLead = custoPor(m.custoReal, m.leads);
-  const passouOrcamento = campanha.investimento > 0 && campanha.metricas.custoReal > campanha.investimento;
   const escala = Math.max(m.receitaBruta, m.custoReal);
   const parteServico = m.receitaBruta > 0 ? (m.receitaServico / m.receitaBruta) * 100 : 0;
   // Responde: o anuncio se paga so com o servico? Precisa do produto? Nem assim?
@@ -2915,7 +2946,7 @@ function CartaoCampanha({ campanha, m, podeGerenciar, disabled, onEditar, onVinc
             Orçamento {formatarMoeda(campanha.investimento)}
             {m.taxasPagamento > 0 ? ` · Taxas ${formatarMoeda(m.taxasPagamento)}` : ""}
           </p>
-          {passouOrcamento ? <p className="mt-0.5 font-semibold text-amber-600 dark:text-amber-300">Gasto total passou do orçamento</p> : null}
+          <AvisoOrcamento orcamento={campanha.investimento} gasto30={gasto30} className="mt-0.5" />
         </div>
         {podeGerenciar ? (
           <div className="flex shrink-0 items-center gap-2">
