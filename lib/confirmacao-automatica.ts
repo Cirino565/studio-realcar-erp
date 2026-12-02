@@ -57,7 +57,8 @@ export async function enviarConfirmacoesPendentes() {
 
   const { hojeISO, hora } = agoraSaoPaulo();
   // So em horario comercial (nada de mensagem de madrugada).
-  if (hora < horaEnvioConfirmacao() || hora >= 20) return { enviados: 0, motivo: "fora do horário" };
+  // No modo teste vai so para o celular do dono, entao pode a qualquer hora.
+  if (modo !== "teste" && (hora < horaEnvioConfirmacao() || hora >= 20)) return { enviados: 0, motivo: "fora do horário" };
 
   // Hoje e dia sem atendimento? Entao ninguem manda (como no Dashboard).
   const janela = janelaConfirmacao(hojeISO);
@@ -96,6 +97,10 @@ export async function enviarConfirmacoesPendentes() {
     take: modo === "teste" ? 1 : LIMITE_POR_RODADA,
   });
 
+  if (modo === "teste" && agendamentos.length === 0) {
+    console.log("[whatsapp] teste: nenhum agendamento 'Agendado' para o próximo dia de atendimento");
+  }
+
   let enviados = 0;
   for (const agendamento of agendamentos) {
     const telefoneCliente = agendamento.cliente.whatsapp || agendamento.cliente.telefone;
@@ -133,6 +138,7 @@ export async function enviarConfirmacoesPendentes() {
           bruto: "{}",
         },
       });
+      console.log(`[whatsapp] teste: ${resultado.ok ? `enviado (${resultado.template})` : `erro: ${resultado.erro}`}`);
       if (resultado.ok) enviados += 1;
       break;
     }
