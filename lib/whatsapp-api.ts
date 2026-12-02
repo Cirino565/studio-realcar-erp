@@ -7,6 +7,8 @@ import { procedimentoEhDepilacao } from "@/lib/whatsapp";
 //   WHATSAPP_CONFIRMACAO_AUTOMATICA  "ligado" (clientes) | "teste" (so o numero de teste)
 //   WHATSAPP_TELEFONE_TESTE   numero que recebe no modo teste
 //   WHATSAPP_CONFIRMACAO_HORA hora a partir da qual envia (padrao 10)
+//   TELNYX_MESSAGING_PROFILE_ID  perfil de mensagens da Telnyx (obrigatorio
+//                             quando o numero do WhatsApp nao e da Telnyx)
 
 const URL_TELNYX = "https://api.telnyx.com/v2/messages/whatsapp";
 
@@ -69,9 +71,11 @@ export async function enviarConfirmacaoWhatsapp(dados: DadosConfirmacao) {
   if (!para) return { ok: false as const, erro: "Telefone da cliente inválido." };
 
   const template = templateDaConfirmacao(dados.procedimento);
+  const perfil = (process.env.TELNYX_MESSAGING_PROFILE_ID || "").trim();
   const corpo = {
     from: de,
     to: para,
+    ...(perfil ? { messaging_profile_id: perfil } : {}),
     whatsapp_message: {
       type: "template",
       template: {

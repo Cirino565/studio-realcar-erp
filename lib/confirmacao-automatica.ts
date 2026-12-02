@@ -68,7 +68,8 @@ export async function enviarConfirmacoesPendentes() {
   if (modo === "teste") {
     // Modo teste: uma unica mensagem por dia, para o numero de teste.
     const jaTestou = await prisma.whatsappEvento.count({
-      where: { tipo: "teste-enviado", createdAt: { gte: inicioDia(hojeISO) } },
+      // Teste que deu erro nao conta: tenta de novo na proxima rodada.
+      where: { tipo: "teste-enviado", acao: { startsWith: "enviado" }, createdAt: { gte: inicioDia(hojeISO) } },
     });
     if (jaTestou > 0) return { enviados: 0, motivo: "teste já enviado hoje" };
   }
