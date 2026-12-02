@@ -118,7 +118,6 @@ export async function enviarConfirmacoesPendentes() {
         weekday: "long",
         day: "2-digit",
         month: "2-digit",
-        year: "numeric",
         timeZone: FUSO,
       }).format(agendamento.data),
       horario: new Intl.DateTimeFormat("pt-BR", {

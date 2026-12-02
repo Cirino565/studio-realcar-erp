@@ -58,8 +58,14 @@ export type DadosConfirmacao = {
   horario: string; // "10:00"
 };
 
+// Modelos novos (depois de aprovados pela Meta) entram pelo Railway, sem mexer no codigo:
+//   WHATSAPP_TEMPLATE_CONFIRMACAO / WHATSAPP_TEMPLATE_DEPILACAO
 export function templateDaConfirmacao(procedimento: string) {
-  return procedimentoEhDepilacao(procedimento) ? TEMPLATE_CONFIRMACAO_DEPILACAO : TEMPLATE_CONFIRMACAO;
+  const novoGeral = (process.env.WHATSAPP_TEMPLATE_CONFIRMACAO || "").trim();
+  const novoDepilacao = (process.env.WHATSAPP_TEMPLATE_DEPILACAO || "").trim();
+  return procedimentoEhDepilacao(procedimento)
+    ? novoDepilacao || TEMPLATE_CONFIRMACAO_DEPILACAO
+    : novoGeral || TEMPLATE_CONFIRMACAO;
 }
 
 /** Manda a confirmacao (template aprovado, com os botoes Confirmo / Preciso remarcar). */
