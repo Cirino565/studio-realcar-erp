@@ -67,3 +67,64 @@ export async function avisarNovoAgendamento(dados: {
     console.error("[aviso-agendamento] nao foi possivel avisar", erro);
   }
 }
+
+/**
+ * Avisa no celular da equipe (menos de quem mexeu) quando um horario e
+ * desmarcado, excluido ou muda de dia/hora. So para hoje em diante: mexer em
+ * horario que ja passou nao gera aviso. Nunca atrapalha a agenda.
+ */
+export async function avisarMudancaAgendamento(dados: {
+  tipo: "desmarcou" | "excluido" | "horario";
+  agendamentoId: number;
+  clienteNome: string;
+  procedimento: string;
+  dataAntiga: Date;
+  dataNova?: Date | null;
+  usuarioEmail?: string | null;
+  usuarioNome?: string | null;
+}) {
+  try {
+    const inicioHoje = new Date(`${new Date().toLocaleDateString("sv-SE", { timeZone: FUSO })}T00:00:00-03:00`);
+    const relevante =
+      dados.dataAntiga >= inicioHoje || (dados.dataNova ? dados.dataNova >= inicioHoje : false);
+    if (!relevante) return;
+
+    const quando = (data: Date) =>
+      `${data.toLocaleDateString("pt-BR", { timeZone: FUSO, weekday: "short", day: "2-digit", month: "2-digit" })} às ${data.toLocaleTimeString("pt-BR", { timeZone: FUSO, hour: "2-digit", minute: "2-digit" })}`;
+    const quem = dados.usuarioNome ? `por ${dados.usuarioNome}` : null;
+
+    const titulo =
+      dados.tipo === "horario"
+        ? "Horário alterado"
+        : dados.tipo === "excluido"
+          ? "Agendamento excluído"
+          : "Agendamento desmarcado";
+    const linhas =
+      dados.tipo === "horario" && dados.dataNova
+        ? [
+            dados.clienteNome,
+            `De ${quando(dados.dataAntiga)}`,
+            `para ${quando(dados.dataNova)}`,
+            dados.procedimento,
+            quem ? `alterado ${quem}` : null,
+          ]
+        : [
+            `${dados.clienteNome} · ${quando(dados.dataAntiga)}`,
+            dados.procedimento,
+            quem ? `${dados.tipo === "excluido" ? "excluído" : "desmarcado"} ${quem}` : null,
+          ];
+
+    const dataDaTela = dados.tipo === "horario" && dados.dataNova ? dados.dataNova : dados.dataAntiga;
+    await enviarPush(
+      {
+        titulo,
+        corpo: linhas.filter(Boolean).join("\n"),
+        url: `/agenda?data=${dataDaTela.toLocaleDateString("sv-SE", { timeZone: FUSO })}`,
+        tag: `mudanca-${dados.agendamentoId}`,
+      },
+      { excetoEmail: dados.usuarioEmail },
+    );
+  } catch (erro) {
+    console.error("[aviso-agendamento] nao foi possivel avisar a mudanca", erro);
+  }
+}

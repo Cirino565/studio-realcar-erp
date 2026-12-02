@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { requirePermission } from "@/lib/auth";
+import { avisarMudancaAgendamento } from "@/lib/aviso-agendamento";
 import { decodificarMensagemModelo } from "@/lib/mensagem-modelo.server";
 import { prisma } from "@/lib/prisma";
 import { dataHoraCurta, horasAteOHorario } from "@/lib/remarcacao";
@@ -228,6 +229,19 @@ export async function desmarcarAgendamento(dados: {
   });
 
   revalidar();
+
+  // Desmarcou: avisa no celular da equipe (menos de quem desmarcou).
+  if (dados.tipo === "CANCELOU" && resultado.cliente) {
+    void avisarMudancaAgendamento({
+      tipo: "desmarcou",
+      agendamentoId: id,
+      clienteNome: resultado.cliente.nome,
+      procedimento: resultado.procedimento,
+      dataAntiga: resultado.data,
+      usuarioEmail: usuario.email,
+      usuarioNome: usuario.nome,
+    });
+  }
 
   // Faltou: devolve a mensagem pronta para abrir no WhatsApp da cliente.
   const mensagem =

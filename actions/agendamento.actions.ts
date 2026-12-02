@@ -32,7 +32,7 @@ import {
 } from "@/lib/vendas";
 import { revalidatePath } from "next/cache";
 import type { Prisma } from "@prisma/client";
-import { avisarNovoAgendamento } from "@/lib/aviso-agendamento";
+import { avisarMudancaAgendamento, avisarNovoAgendamento } from "@/lib/aviso-agendamento";
 
 type ClienteNovoAgendamento = {
   nome: string;
@@ -1082,7 +1082,8 @@ export async function atualizarAgendamento({
   id,
   ...dados
 }: NovoAgendamento & { id: number }): Promise<ResultadoSalvarAgenda> {
-  await requirePermission("agenda.gerenciar");
+  const usuarioAtual = await requirePermission("agenda.gerenciar");
+  let avisoMudanca: Parameters<typeof avisarMudancaAgendamento>[0] | null = null;
 
   const naturezaAtendimento = normalizarNaturezaAtendimento(
     dados.naturezaAtendimento,
@@ -1209,8 +1210,33 @@ export async function atualizarAgendamento({
         data: true,
         status: true,
         profissionalId: true,
+        procedimento: true,
+        cliente: { select: { nome: true } },
       },
     });
+
+    // Aviso no celular da equipe: desmarcou pela edicao ou mudou o horario.
+    {
+      const saiuAgora =
+        tipoSaidaDoAgendamento(agendamentoAtualizado.status) === "cancelado" &&
+        !tipoSaidaDoAgendamento(agendamentoAnterior.status);
+      const ativo =
+        !tipoSaidaDoAgendamento(agendamentoAtualizado.status) &&
+        !["atendido", "em atendimento"].includes(normalizarStatusAgendaOperacional(agendamentoAtualizado.status));
+      const mudouHorario = agendamentoAnterior.data.getTime() !== agendamentoAtualizado.data.getTime();
+      if (saiuAgora || (ativo && mudouHorario)) {
+        avisoMudanca = {
+          tipo: saiuAgora ? "desmarcou" : "horario",
+          agendamentoId: id,
+          clienteNome: agendamentoAtualizado.cliente.nome,
+          procedimento: agendamentoAtualizado.procedimento,
+          dataAntiga: agendamentoAnterior.data,
+          dataNova: saiuAgora ? null : agendamentoAtualizado.data,
+          usuarioEmail: usuarioAtual.email,
+          usuarioNome: usuarioAtual.nome,
+        };
+      }
+    }
 
     // Tirou a marca de pre-reserva na edicao: a cliente confirmou.
     if (dados.preReserva === false) {
@@ -1311,11 +1337,14 @@ export async function atualizarAgendamento({
   revalidatePath("/financeiro");
   revalidatePath("/");
 
+  if (avisoMudanca) void avisarMudancaAgendamento(avisoMudanca);
+
   return { ok: true };
 }
 
 export async function excluirAgendamento(id: number) {
-  await requirePermission("agenda.gerenciar");
+  const usuarioAtual = await requirePermission("agenda.gerenciar");
+  let avisoExclusao: Parameters<typeof avisarMudancaAgendamento>[0] | null = null;
 
   await prisma.$transaction(async (tx) => {
     const agendamento = await tx.agendamento.findUnique({
@@ -1323,6 +1352,9 @@ export async function excluirAgendamento(id: number) {
       select: {
         id: true,
         data: true,
+        status: true,
+        procedimento: true,
+        cliente: { select: { nome: true } },
         lead: {
           select: {
             id: true,
@@ -1361,7 +1393,25 @@ export async function excluirAgendamento(id: number) {
     await tx.agendamento.delete({
       where: { id },
     });
+
+    // Excluiu um horario que ainda estava valendo: avisa a equipe.
+    if (
+      !tipoSaidaDoAgendamento(agendamento.status) &&
+      !["atendido", "em atendimento"].includes(normalizarStatusAgendaOperacional(agendamento.status))
+    ) {
+      avisoExclusao = {
+        tipo: "excluido",
+        agendamentoId: id,
+        clienteNome: agendamento.cliente.nome,
+        procedimento: agendamento.procedimento,
+        dataAntiga: agendamento.data,
+        usuarioEmail: usuarioAtual.email,
+        usuarioNome: usuarioAtual.nome,
+      };
+    }
   });
+
+  if (avisoExclusao) void avisarMudancaAgendamento(avisoExclusao);
 
   revalidatePath("/agenda");
   revalidatePath("/marketing");
