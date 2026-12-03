@@ -244,7 +244,7 @@ async function calcular(agora: Date) {
   itens.sort((a, b) => b.procedimentos[0].diasAtraso - a.procedimentos[0].diasAtraso);
   pausados.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 
-  return { itens, pausados };
+  return { itens, pausados, intervaloPorProcedimento };
 }
 
 /** So o numero de clientes para chamar (cartao do Painel). */
@@ -255,7 +255,7 @@ export async function contarRetornos(agora: Date = new Date()) {
 
 /** Lista completa, com a mensagem pronta de cada cliente. */
 export async function listarRetornos(agora: Date = new Date()) {
-  const { itens, pausados } = await calcular(agora);
+  const { itens, pausados, intervaloPorProcedimento } = await calcular(agora);
 
   // Mensagens de retorno ja enviadas neste ciclo (depois do ultimo atendimento
   // e nos ultimos 75 dias). 1 ou mais = 2a tentativa, com outro texto.
@@ -300,6 +300,8 @@ export async function listarRetornos(agora: Date = new Date()) {
             clientName: cliente.nome,
             procedure: procedimentoMensagem,
             lastVisit: principal.ultimaVez,
+            // Prazo cadastrado no procedimento (ex.: limpeza 45 dias).
+            intervaloDias: intervaloPorProcedimento.get(principal.nome) ?? null,
           });
     const numero = (cliente.whatsapp || cliente.telefone || "").trim();
 

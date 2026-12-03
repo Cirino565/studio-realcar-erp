@@ -281,6 +281,8 @@ export type WhatsAppReactivationMessageInput = {
   procedure?: string | null;
   lastVisit?: Date | string | null;
   clinicName?: string;
+  /** Prazo de retorno cadastrado no procedimento (Configuracoes > servicos). */
+  intervaloDias?: number | null;
 };
 
 // Mensagem de reativacao pensada para fidelizar: cita ha quanto tempo foi
@@ -292,6 +294,7 @@ export function buildReactivationWhatsAppMessage({
   procedure,
   lastVisit,
   clinicName = "Studio Realçar",
+  intervaloDias = null,
 }: WhatsAppReactivationMessageInput) {
   const firstName = getFirstName(clientName);
   const procedimento = (procedure || "").trim();
@@ -312,7 +315,7 @@ export function buildReactivationWhatsAppMessage({
       ? `já faz ${tempo} desde a sua última limpeza de pele aqui no ${clinicName}`
       : `senti sua falta por aqui no ${clinicName}`;
 
-    return `Oi, ${firstName}! Tudo bem? 😊\n\nPassando para te contar que ${abertura}.\n\nO ideal é repetir a limpeza a cada 30 a 45 dias: é assim que a pele continua limpa, uniforme e com viço, e o resultado vai ficando melhor a cada sessão.\n\nQuer que eu veja um horário para você nesta semana? Me conta qual dia e período (manhã ou tarde) ficam melhores e eu já reservo para você. 💜`;
+    return `Oi, ${firstName}! Tudo bem? 😊\n\nPassando para te contar que ${abertura}.\n\n${intervaloDias && intervaloDias > 0 ? `O ideal é repetir a limpeza a cada ${intervaloDias} dias, mais ou menos` : "O ideal é repetir a limpeza com regularidade"}: é assim que a pele continua limpa, uniforme e com viço, e o resultado vai ficando melhor a cada sessão.\n\nQuer que eu veja um horário para você nesta semana? Me conta qual dia e período (manhã ou tarde) ficam melhores e eu já reservo para você. 💜`;
   }
 
   const abertura = tempo
