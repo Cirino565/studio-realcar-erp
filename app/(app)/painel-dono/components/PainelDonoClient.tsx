@@ -7,6 +7,7 @@ import { AlertTriangle, CheckCircle2, ChevronDown, Clock3 } from "lucide-react";
 import { formatarData, formatarMoeda } from "@/lib/format";
 import type { Canal, Numero, PainelDono } from "@/lib/painel-dono";
 import { resumirMes, type ComoEstaOMes } from "@/lib/painel-mes-resumo";
+import type { FalhaWhatsapp } from "@/lib/falhas-whatsapp";
 
 type Detalhe = {
   titulo: string;
@@ -340,7 +341,54 @@ function textoRetorno(valor: number | null) {
   return `${formatarMoeda(valor)} por R$ 1`;
 }
 
-export default function PainelDonoClient({ dados, mes }: { dados: PainelDono; mes?: ComoEstaOMes | null }) {
+// Aviso: mensagens automaticas do WhatsApp que nao sairam hoje.
+function FalhasWhatsappAviso({ falhas }: { falhas: FalhaWhatsapp[] }) {
+  if (falhas.length === 0) return null;
+  return (
+    <section className="rounded-3xl border border-rose-200 bg-rose-50 p-4 sm:p-5">
+      <div className="flex items-start gap-2.5">
+        <AlertTriangle className="mt-0.5 size-5 shrink-0 text-rose-700" />
+        <div className="min-w-0 flex-1">
+          <h2 className="text-base font-bold text-rose-900">
+            {falhas.length === 1
+              ? "1 mensagem automática não saiu hoje"
+              : `${falhas.length} mensagens automáticas não saíram hoje`}
+          </h2>
+          <ul className="mt-2 divide-y divide-rose-100 rounded-2xl border border-rose-100 bg-white">
+            {falhas.map((falha) => (
+              <li key={falha.chave} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-3 py-2 text-sm">
+                <span className="min-w-0 font-semibold text-slate-900">
+                  {falha.clienteId ? (
+                    <Link href={`/clientes/${falha.clienteId}`} className="hover:text-violet-700 hover:underline">
+                      {falha.nome}
+                    </Link>
+                  ) : (
+                    falha.nome
+                  )}
+                  <span className="ml-1.5 text-xs font-normal text-slate-500">· {falha.tipo}</span>
+                </span>
+                <span className="text-xs font-semibold text-rose-700">{falha.erro}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-[11px] leading-4 text-rose-800">
+            Corrija o telefone na ficha da cliente ou mande à mão pelo Painel. O aviso some quando a mensagem sair.
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export default function PainelDonoClient({
+  dados,
+  mes,
+  falhasWhatsapp = [],
+}: {
+  dados: PainelDono;
+  mes?: ComoEstaOMes | null;
+  falhasWhatsapp?: FalhaWhatsapp[];
+}) {
   const [detalhe, setDetalhe] = useState<Detalhe | null>(null);
   const abrir: AbrirDetalhe = setDetalhe;
   const { entrou, saiu, clientes, anuncios } = dados;
@@ -355,6 +403,8 @@ export default function PainelDonoClient({ dados, mes }: { dados: PainelDono; me
 
   return (
     <div className="space-y-5">
+      <FalhasWhatsappAviso falhas={falhasWhatsapp} />
+
       {mes ? <ComoEstaOMesCard mes={mes} abrir={abrir} /> : null}
 
       {/* ---------------------------------------------- Bloco 1 */}

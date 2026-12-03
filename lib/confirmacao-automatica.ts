@@ -102,11 +102,41 @@ export async function enviarConfirmacoesPendentes() {
     console.log("[whatsapp] teste: nenhum agendamento 'Agendado' para o próximo dia de atendimento");
   }
 
+  // Falhas de hoje por agendamento: no maximo 2 tentativas por dia (nao fica
+  // insistindo a cada 15 minutos) e cada falha aparece no Painel do Dono.
+  const falhasHoje =
+    modo === "teste" || agendamentos.length === 0
+      ? []
+      : await prisma.whatsappEvento.findMany({
+          where: {
+            tipo: "confirmacao-erro",
+            agendamentoId: { in: agendamentos.map((item) => item.id) },
+            createdAt: { gte: inicioDia(hojeISO) },
+          },
+          select: { agendamentoId: true },
+        });
+  const falhasPorAgendamento = new Map<number, number>();
+  for (const falha of falhasHoje) {
+    if (falha.agendamentoId) {
+      falhasPorAgendamento.set(falha.agendamentoId, (falhasPorAgendamento.get(falha.agendamentoId) ?? 0) + 1);
+    }
+  }
+  const registrarFalha = (agendamentoId: number, telefone: string | null, erro: string) =>
+    prisma.whatsappEvento
+      .create({ data: { tipo: "confirmacao-erro", telefone, agendamentoId, acao: `erro: ${erro}`, bruto: "{}" } })
+      .catch(() => undefined);
+
   let enviados = 0;
   for (const agendamento of agendamentos) {
     const telefoneCliente = agendamento.cliente.whatsapp || agendamento.cliente.telefone;
     const destino = modo === "teste" ? process.env.WHATSAPP_TELEFONE_TESTE! : telefoneCliente;
-    if (!destino) continue;
+    const falhas = falhasPorAgendamento.get(agendamento.id) ?? 0;
+    if (modo !== "teste" && falhas >= 2) continue;
+    if (!destino) {
+      if (falhas === 0) await registrarFalha(agendamento.id, null, "sem telefone cadastrado");
+      falhasPorAgendamento.set(agendamento.id, 2);
+      continue;
+    }
 
     const procedimento = procedimentoDaMensagem(agendamento);
     const resultado = await enviarConfirmacaoWhatsapp({
@@ -143,7 +173,10 @@ export async function enviarConfirmacoesPendentes() {
       break;
     }
 
-    if (!resultado.ok) continue;
+    if (!resultado.ok) {
+      await registrarFalha(agendamento.id, destino, resultado.erro);
+      continue;
+    }
     const agora = new Date();
     await prisma.comunicacaoRegistro.create({
       data: {

@@ -5,6 +5,7 @@ import { requirePagePermission } from "@/lib/auth";
 import { obterPainelDono, type PeriodoPainel } from "@/lib/painel-dono";
 import { obterComoEstaOMes } from "@/lib/painel-mes";
 import { gerarContasFixasPendentes } from "@/lib/contas-fixas";
+import { listarFalhasDeHoje } from "@/lib/falhas-whatsapp";
 
 import PainelDonoClient from "./components/PainelDonoClient";
 
@@ -34,13 +35,15 @@ export default async function PainelDonoPage({ searchParams }: PainelDonoPagePro
   // Contas fixas do mes primeiro (as duas buscas abaixo dependem delas);
   // depois o resumo do periodo e o quadro "Como esta o mes" vao juntos.
   await gerarContasFixasPendentes();
-  const [dados, mes] = await Promise.all([
+  const [dados, mes, falhasWhatsapp] = await Promise.all([
     obterPainelDono({
       periodo: lerParametro(params, "periodo"),
       inicio: lerParametro(params, "inicio"),
       fim: lerParametro(params, "fim"),
     }),
     obterComoEstaOMes(),
+    // Mensagens automaticas que nao sairam hoje (aviso no topo).
+    listarFalhasDeHoje(),
   ]);
 
   return (
@@ -105,7 +108,7 @@ export default async function PainelDonoPage({ searchParams }: PainelDonoPagePro
         </div>
       </section>
 
-      <PainelDonoClient dados={dados} mes={mes} />
+      <PainelDonoClient dados={dados} mes={mes} falhasWhatsapp={falhasWhatsapp} />
     </div>
   );
 }
