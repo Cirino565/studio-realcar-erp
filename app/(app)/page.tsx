@@ -33,7 +33,11 @@ import EvolucoesPendentesClient from "@/components/dashboard/EvolucoesPendentesC
 import FilaComercialClient from "@/components/dashboard/FilaComercialClient";
 import PedirAvaliacaoClient from "@/components/dashboard/PedirAvaliacaoClient";
 import { CATEGORIA_AVALIACAO_GOOGLE } from "@/lib/avaliacao-google";
-import { horaEnvioConfirmacao, modoConfirmacaoAutomatica } from "@/lib/whatsapp-api";
+import {
+  horaEnvioConfirmacao,
+  modoAniversarioAutomatico,
+  modoConfirmacaoAutomatica,
+} from "@/lib/whatsapp-api";
 import { WhatsAppLink } from "@/components/ui/whatsapp-link";
 import { WhatsAppEnviado } from "@/components/ui/whatsapp-enviado";
 import { lerProcedimentosExtras, nomesParaMensagem } from "@/lib/procedimentos-extras";
@@ -457,6 +461,17 @@ export default async function Home() {
     .slice(0, 10);
 
   const nomeClinica = configuracaoClinica?.nome?.trim() || "Studio Realçar";
+
+  // WhatsApp automatico: com ele ligado, os botoes manuais de confirmacao e
+  // aniversario saem do Painel (evita mandar duas vezes sem querer). So voltam
+  // para quem nao recebeu ate 1h depois do horario de envio.
+  const horaEnvioAuto = horaEnvioConfirmacao();
+  const horaAgoraSP = Number(
+    new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: TIMEZONE }).format(agora),
+  );
+  const envioAutoAtrasado = horaAgoraSP >= horaEnvioAuto + 1;
+  const confirmacaoAutomatica = modoConfirmacaoAutomatica() === "ligado";
+  const aniversarioAutomatico = modoAniversarioAutomatico() === "ligado";
 
   // Mensagens do Dashboard ja enviadas (botao fica cinza) e trava de 15 dias
   // do aniversario (quem recebeu retorno/promocao ha pouco). Consultas pequenas.
@@ -1031,7 +1046,8 @@ export default async function Home() {
                 rotuloDia={rotuloDiaConfirmacao}
                 confirmacoes={confirmacoes}
                 podeGerenciarAgenda={podeGerenciarAgenda}
-                envioAutomaticoHora={modoConfirmacaoAutomatica() === "ligado" ? horaEnvioConfirmacao() : null}
+                envioAutomaticoHora={confirmacaoAutomatica ? horaEnvioAuto : null}
+                envioAutomaticoAtrasado={envioAutoAtrasado}
               />
             </div>
           </div>
@@ -1228,7 +1244,11 @@ export default async function Home() {
               <h2 className="text-lg font-bold text-slate-950">Aniversariantes</h2>
             </div>
             <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm text-slate-500">Relacionamento simples que não deve ser esquecido.</p>
+              <p className="text-sm text-slate-500">
+                {aniversarioAutomatico
+                  ? `A mensagem com o presente sai sozinha às ${horaEnvioAuto}h.`
+                  : "Relacionamento simples que não deve ser esquecido."}
+              </p>
               {podeGerenciarMarketing ? (
                 <Link href="/comunicacoes?aba=modelos#modelo-aniversario" className="text-xs font-bold text-violet-700 hover:text-violet-900">
                   Editar mensagem
@@ -1264,6 +1284,16 @@ export default async function Home() {
                 // Tocou em "Nao quero receber" (ou "Nao quer mais" no Retornos).
                 const naoQuerReceber =
                   !aniversarioEnviado.has(cliente.id) && cliente.reativacaoSituacao === "Não quer mais";
+                // Automatico ligado: sem botao (so volta se nao saiu ate 1h depois).
+                const jaEnviado = aniversarioEnviado.has(cliente.id);
+                const naoSaiuAuto =
+                  aniversarioAutomatico && !jaEnviado && !naoQuerReceber && !chamadaRecente && envioAutoAtrasado;
+                const statusAuto =
+                  aniversarioAutomatico && !naoSaiuAuto && !naoQuerReceber && !chamadaRecente
+                    ? jaEnviado
+                      ? "Enviada automática"
+                      : `Sai sozinha às ${horaEnvioAuto}h`
+                    : null;
 
                 return (
                   <div key={cliente.id} className="flex items-center justify-between gap-3 rounded-2xl border border-rose-100 bg-rose-50/60 p-3">
@@ -1276,13 +1306,21 @@ export default async function Home() {
                         <p className="mt-0.5 text-[11px] font-semibold leading-4 text-slate-500">
                           Pediu para não receber mensagens.
                         </p>
+                      ) : naoSaiuAuto ? (
+                        <p className="mt-0.5 text-[11px] font-semibold leading-4 text-rose-700">
+                          Não saiu no automático (confira o telefone). Se quiser, mande à mão.
+                        </p>
                       ) : chamadaRecente ? (
                         <p className="mt-0.5 text-[11px] font-semibold leading-4 text-amber-700">
                           {textoChamadaRecente(chamadaRecente, agora)}. Melhor não mandar outra agora.
                         </p>
                       ) : null}
                     </div>
-                    {naoQuerReceber || chamadaRecente ? (
+                    {statusAuto ? (
+                      <span className="inline-flex min-h-9 shrink-0 items-center rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-xs font-bold text-slate-500">
+                        {statusAuto}
+                      </span>
+                    ) : naoQuerReceber || chamadaRecente ? (
                       <span className="inline-flex min-h-9 shrink-0 items-center rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-xs font-bold text-slate-500">
                         Pular
                       </span>

@@ -28,6 +28,11 @@ type Props = {
   podeGerenciarAgenda: boolean;
   /** WhatsApp automatico ligado: as confirmacoes saem sozinhas a partir desta hora. */
   envioAutomaticoHora?: number | null;
+  /**
+   * Automatico ligado e ja passou 1h do horario de envio: quem ainda nao
+   * recebeu (telefone errado, por exemplo) volta a ter o botao manual.
+   */
+  envioAutomaticoAtrasado?: boolean;
 };
 
 export default function CentralDoDiaClient({
@@ -35,6 +40,7 @@ export default function CentralDoDiaClient({
   rotuloDia = "amanhã",
   podeGerenciarAgenda,
   envioAutomaticoHora = null,
+  envioAutomaticoAtrasado = false,
 }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -80,8 +86,9 @@ export default function CentralDoDiaClient({
     <div className="space-y-2.5">
       {envioAutomaticoHora !== null ? (
         <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
-          Envio automático ligado: a confirmação sai sozinha a partir das {envioAutomaticoHora}h. Quem tocar em
-          &quot;Confirmo&quot; já passa para Confirmados; quem pedir para remarcar gera um aviso no celular.
+          Envio automático ligado: a confirmação sai sozinha a partir das {envioAutomaticoHora}h (sem botão aqui,
+          para não mandar duas vezes). Quem tocar em &quot;Confirmo&quot; já passa para Confirmados; quem pedir para
+          remarcar gera um aviso no celular.
         </p>
       ) : null}
       {erro ? (
@@ -92,6 +99,11 @@ export default function CentralDoDiaClient({
 
       {pendentes.map((item) => {
         const enviada = item.enviada || enviadasAgora.includes(item.id);
+        const automatico = envioAutomaticoHora !== null;
+        // Com o automatico ligado, o botao manual so aparece para quem nao
+        // recebeu ate 1h depois do horario de envio.
+        const naoSaiu = automatico && !enviada && envioAutomaticoAtrasado;
+        const mostrarBotao = !automatico || naoSaiu;
         return (
         <div
           key={item.id}
@@ -133,7 +145,18 @@ export default function CentralDoDiaClient({
             )}
           </div>
 
+          {naoSaiu ? (
+            <p className="mt-2 text-[11px] font-semibold leading-4 text-rose-700">
+              Não saiu no automático (confira o telefone). Se quiser, mande à mão.
+            </p>
+          ) : null}
+
           <div className="mt-3 grid grid-cols-2 gap-2">
+            {!mostrarBotao ? (
+              <div className="flex min-h-10 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-center text-[11px] font-bold text-slate-500">
+                {enviada ? "Enviada automática" : `Sai sozinha às ${envioAutomaticoHora}h`}
+              </div>
+            ) : (
             <WhatsAppEnviado
               href={item.whatsappUrl}
               enviadaInicial={item.enviada}
@@ -152,6 +175,7 @@ export default function CentralDoDiaClient({
               <MessageCircle className="size-4" />
               WhatsApp
             </WhatsAppEnviado>
+            )}
 
             {podeGerenciarAgenda ? (
               <button

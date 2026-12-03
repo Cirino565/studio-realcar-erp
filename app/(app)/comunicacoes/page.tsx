@@ -4,6 +4,11 @@ import { decodificarMensagemModelo } from "@/lib/mensagem-modelo.server";
 import { janelaConfirmacao } from "@/lib/janela-confirmacao";
 import { lerProcedimentosExtras, nomesParaMensagem } from "@/lib/procedimentos-extras";
 import { chamadasRecentes } from "@/lib/contato-recente";
+import {
+  horaEnvioConfirmacao,
+  modoAniversarioAutomatico,
+  modoConfirmacaoAutomatica,
+} from "@/lib/whatsapp-api";
 
 import ComunicacoesClient from "./components/ComunicacoesClient";
 import type {
@@ -275,7 +280,27 @@ export default async function ComunicacoesPage({ searchParams }: ComunicacoesPag
     });
   }
 
+  // WhatsApp automatico ligado: confirmacao e aniversario saem sozinhos, entao
+  // nao entram na fila (evita mandar duas vezes). So entram os que nao sairam
+  // ate 1h depois do horario de envio (telefone errado, por exemplo).
+  const horaAgoraSP = Number(
+    new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: TIMEZONE }).format(agora),
+  );
+  const envioAutoAtrasado = horaAgoraSP >= horaEnvioConfirmacao() + 1;
+  const confirmacaoAutomatica = modoConfirmacaoAutomatica() === "ligado";
+  const aniversarioAutomatico = modoAniversarioAutomatico() === "ligado";
+  const ficaNaFila = (automatico: boolean, chave: string) =>
+    !automatico || (envioAutoAtrasado && !enviadosHojePorChave.has(chave));
+
   for (const item of confirmacoes) {
+    if (
+      !ficaNaFila(
+        confirmacaoAutomatica,
+        chaveRegistro({ categoria: "Confirmação de agendamento", clienteId: item.cliente.id, agendamentoId: item.id }),
+      )
+    ) {
+      continue;
+    }
     const procedimentosTexto = nomesParaMensagem(
       item.procedimento,
       lerProcedimentosExtras(item.procedimentosExtras),
@@ -316,6 +341,7 @@ export default async function ComunicacoesPage({ searchParams }: ComunicacoesPag
   );
   for (const cliente of aniversariantes) {
     if (chamadasAniversario.has(cliente.id)) continue;
+    if (!ficaNaFila(aniversarioAutomatico, chaveRegistro({ categoria: "Aniversário", clienteId: cliente.id }))) continue;
     adicionarItem({
       id: `aniversario-${cliente.id}`,
       prioridade: 20,
