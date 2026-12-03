@@ -147,7 +147,7 @@ export default async function ClientePage({
     );
   }
 
-  const [cliente, anamneseModelos, pacotes, formasPagamento, contas, faltasEDesmarques, atendidosTotal, procedimentosPacote] =
+  const [cliente, anamneseModelos, pacotes, formasPagamento, contas, faltasEDesmarques, atendidosTotal, procedimentosPacote, sinais] =
     await Promise.all([
       getClienteClinico(clienteId),
       prisma.anamneseModelo.findMany({
@@ -190,6 +190,16 @@ export default async function ClientePage({
         where: { status: "Ativo" },
         orderBy: [{ ordem: "asc" }, { nome: "asc" }],
         select: { id: true, nome: true, valorPadrao: true },
+      }),
+      // Sinal ja pago de horario ainda nao finalizado (entra no Investimento).
+      prisma.agendamento.aggregate({
+        where: {
+          clienteId,
+          sinalPago: true,
+          valorSinal: { gt: 0 },
+          status: { notIn: ["Atendido", "Cancelado"] },
+        },
+        _sum: { valorSinal: true },
       }),
     ]);
 
@@ -358,6 +368,7 @@ export default async function ClientePage({
       profissional: resposta.profissional,
       dataResposta: toIsoString(resposta.dataResposta),
     })),
+    sinaisPagos: sinais._sum.valorSinal ?? 0,
     pacotes: pacotes.map((pacote) => ({
       id: pacote.id,
       descricao: pacote.descricao,

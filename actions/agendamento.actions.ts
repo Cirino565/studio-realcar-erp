@@ -305,8 +305,9 @@ export async function criarServicosPadrao() {
 
 /**
  * Cliente com lead em andamento que nao tem horario valido (desmarcou,
- * faltou ou ainda nao tinha marcado): o novo horario passa a ser o do lead
- * e o lead vai sozinho para "Agendado".
+ * faltou, ainda nao tinha marcado, ou ja veio - ex.: avaliacao sem venda - e
+ * marcou o procedimento depois): o novo horario passa a ser o do lead e o
+ * lead vai sozinho para "Agendado".
  */
 async function religarLeadAoNovoHorarioNoTx(
   tx: Prisma.TransactionClient,
@@ -319,16 +320,20 @@ async function religarLeadAoNovoHorarioNoTx(
     orderBy: { updatedAt: "desc" },
   });
   const lead = leads.find(
-    (item) => !item.agendamento || ["Cancelado", "Faltou"].includes(item.agendamento.status),
+    (item) =>
+      !item.agendamento || ["Cancelado", "Faltou", "Atendido"].includes(item.agendamento.status),
   );
   if (!lead) return;
 
   const novo = await tx.agendamento.findFirst({
     where: { ...filtroNovo, clienteId, lead: { is: null } },
     orderBy: [{ data: "asc" }, { id: "desc" }],
-    select: { id: true, data: true },
+    select: { id: true, data: true, naturezaAtendimento: true },
   });
   if (!novo) return;
+  // Retorno sem custo depois de um atendimento nao e venda nova: o lead fica
+  // onde esta.
+  if (lead.agendamento?.status === "Atendido" && novo.naturezaAtendimento === "RETORNO") return;
 
   await tx.lead.update({
     where: { id: lead.id },
@@ -2326,9 +2331,31 @@ export async function finalizarAtendimento(dados: FinalizarAtendimentoInput) {
       !["Convertido", "Perdido"].includes(leadVinculado.etapa)
     ) {
       const houveVendaReal = venda.valorTotal > 0;
+
+      // Sem venda agora, mas a cliente ja saiu com o proximo horario marcado
+      // (ex.: avaliacao e o procedimento ja agendado, com sinal): o lead fica
+      // em "Agendado", ligado a esse horario, e nao em "Aguardando resposta".
+      const leadId = leadVinculado.id;
+      const proximoHorario = houveVendaReal
+        ? null
+        : await tx.agendamento.findFirst({
+            where: {
+              clienteId: agendamento.clienteId,
+              id: { not: agendamento.id },
+              data: { gt: new Date() },
+              status: { notIn: ["Cancelado", "Faltou", "Atendido"] },
+              naturezaAtendimento: { not: "RETORNO" },
+              OR: [{ lead: { is: null } }, { lead: { is: { id: leadId } } }],
+            },
+            orderBy: [{ data: "asc" }, { id: "asc" }],
+            select: { id: true, data: true },
+          });
+
       const proximaEtapa = houveVendaReal
         ? "Convertido"
-        : "Aguardando resposta";
+        : proximoHorario
+          ? "Agendado"
+          : "Aguardando resposta";
 
       await tx.lead.update({
         where: { id: leadVinculado.id },
@@ -2337,7 +2364,8 @@ export async function finalizarAtendimento(dados: FinalizarAtendimentoInput) {
           // Reforcamos o vinculo sem criar nenhum cadastro novo.
           clienteId: agendamento.clienteId,
           etapa: proximaEtapa,
-          proximoContatoEm: houveVendaReal
+          ...(proximoHorario ? { agendamentoId: proximoHorario.id } : {}),
+          proximoContatoEm: houveVendaReal || proximoHorario
             ? null
             : leadVinculado.proximoContatoEm ||
               dataFollowUpAgendaEmDias(2),
@@ -2355,15 +2383,18 @@ export async function finalizarAtendimento(dados: FinalizarAtendimentoInput) {
         },
       });
 
-      // So cria evento de historico se realmente houve mudanca de etapa.
-      if (leadVinculado.etapa !== proximaEtapa) {
+      // So cria evento de historico se realmente houve mudanca de etapa
+      // (ou se o lead passou para o proximo horario ja marcado).
+      if (leadVinculado.etapa !== proximaEtapa || proximoHorario) {
         await tx.leadInteracao.create({
           data: {
             leadId: leadVinculado.id,
             tipo: houveVendaReal ? "Conversão" : "Atendimento",
             descricao: houveVendaReal
               ? `Atendimento concluído com venda de R$ ${venda.valorTotal.toFixed(2)}. Lead movido automaticamente de ${leadVinculado.etapa} para Convertido.`
-              : `Atendimento concluído sem venda. Lead movido automaticamente de ${leadVinculado.etapa} para Aguardando resposta, com novo follow-up programado.`,
+              : proximoHorario
+                ? `Atendimento concluído sem venda, mas a cliente já tem novo horário em ${formatarDataHoraLeadAgenda(proximoHorario.data)}. Lead fica em Agendado, ligado a esse horário.`
+                : `Atendimento concluído sem venda. Lead movido automaticamente de ${leadVinculado.etapa} para Aguardando resposta, com novo follow-up programado.`,
           },
         });
       }

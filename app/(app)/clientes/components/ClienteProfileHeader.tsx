@@ -81,12 +81,15 @@ export default function ClienteProfileHeader({
   // Inclui o que já foi pago em pacotes (mesmo antes da sessão acontecer) -
   // sem isso, um adiantamento de pacote ficava fora do "Investimento",
   // mostrando R$ 0,00 mesmo com dinheiro já recebido de verdade.
+  // Sinal ja pago de horario futuro tambem e dinheiro recebido: entra aqui.
+  const sinaisPagos = data.sinaisPagos ?? 0;
   const valorInvestido =
     data.procedimentos.reduce(
       (total, procedimento) => total + procedimento.valor,
       0,
     ) +
-    data.pacotes.reduce((total, pacote) => total + (pacote.pagoNoAtendimento ? 0 : pacote.valorPago), 0);
+    data.pacotes.reduce((total, pacote) => total + (pacote.pagoNoAtendimento ? 0 : pacote.valorPago), 0) +
+    sinaisPagos;
 
   // Atendimentos por dia (procedimentos + produtos comprados no mesmo dia),
   // do mais recente para o mais antigo.
@@ -342,6 +345,11 @@ export default function ClienteProfileHeader({
             <p className="mt-2 text-2xl font-bold text-emerald-700">
               {formatarMoeda(valorInvestido)}
             </p>
+            {sinaisPagos > 0 ? (
+              <p className="mt-1 text-xs text-slate-500">
+                Inclui {formatarMoeda(sinaisPagos)} de sinal já pago
+              </p>
+            ) : null}
           </div>
 
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-white/10 dark:bg-white/[0.04]">

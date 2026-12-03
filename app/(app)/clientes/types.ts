@@ -105,6 +105,12 @@ export type ClienteClinicoData = {
   anamneseRespostas: ClienteAnamneseRespostaData[];
   driveConfigurado: boolean;
   pacotes: ClientePacoteData[];
+  /**
+   * Sinais ja pagos de horarios que ainda nao foram finalizados (ou em que ela
+   * faltou e o sinal ficou retido). Entra no "Investimento": e dinheiro ja
+   * recebido. Ao finalizar, o sinal vira parte do procedimento (nao conta 2x).
+   */
+  sinaisPagos?: number;
   /** Procedimentos ativos para escolher ao criar pacote (os de "Pacote" primeiro). */
   procedimentosPacote?: { id: number; nome: string; valorPadrao: number }[];
   formasPagamento: ClienteFormaPagamentoOption[];
