@@ -3,6 +3,8 @@ import { CalendarRange, SlidersHorizontal } from "lucide-react";
 
 import { requirePagePermission } from "@/lib/auth";
 import { obterPainelDono, type PeriodoPainel } from "@/lib/painel-dono";
+import { obterComoEstaOMes } from "@/lib/painel-mes";
+import { gerarContasFixasPendentes } from "@/lib/contas-fixas";
 
 import PainelDonoClient from "./components/PainelDonoClient";
 
@@ -29,11 +31,17 @@ export default async function PainelDonoPage({ searchParams }: PainelDonoPagePro
   await requirePagePermission("relatorios.visualizar");
 
   const params = searchParams ? await searchParams : {};
-  const dados = await obterPainelDono({
-    periodo: lerParametro(params, "periodo"),
-    inicio: lerParametro(params, "inicio"),
-    fim: lerParametro(params, "fim"),
-  });
+  // Contas fixas do mes primeiro (as duas buscas abaixo dependem delas);
+  // depois o resumo do periodo e o quadro "Como esta o mes" vao juntos.
+  await gerarContasFixasPendentes();
+  const [dados, mes] = await Promise.all([
+    obterPainelDono({
+      periodo: lerParametro(params, "periodo"),
+      inicio: lerParametro(params, "inicio"),
+      fim: lerParametro(params, "fim"),
+    }),
+    obterComoEstaOMes(),
+  ]);
 
   return (
     <div className="min-w-0 space-y-5 pb-4">
@@ -42,7 +50,7 @@ export default async function PainelDonoPage({ searchParams }: PainelDonoPagePro
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">Painel do Dono</h1>
             <p className="mt-1 text-sm text-slate-500">
-              Quanto entrou, quanto saiu, quanto sobrou, os clientes e os anúncios. Clique em qualquer valor para ver de onde ele veio.
+              Como está o mês e, embaixo, o resumo do período escolhido. Toque em qualquer valor sublinhado para ver de onde ele veio.
             </p>
             <p className="mt-2 inline-flex items-center gap-2 rounded-full border border-violet-100 bg-violet-50 px-3 py-1 text-xs font-bold text-violet-700">
               <CalendarRange className="size-3.5" />
@@ -97,7 +105,7 @@ export default async function PainelDonoPage({ searchParams }: PainelDonoPagePro
         </div>
       </section>
 
-      <PainelDonoClient dados={dados} />
+      <PainelDonoClient dados={dados} mes={mes} />
     </div>
   );
 }

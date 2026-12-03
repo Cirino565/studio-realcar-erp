@@ -32,11 +32,17 @@ import type {
   FinanceiroResumoData,
   FormaPagamentoConfigData,
   LancamentoFinanceiro,
-  PeriodoFinanceiro,
+  PeriodoCarregado,
 } from "../types";
 
 type Props = {
+  /** So os lancamentos do periodo escolhido (o servidor ja filtrou). */
   lancamentos: LancamentoFinanceiro[];
+  /** Contas fixas a pagar (inclusive atrasadas) e as pagas do mes. */
+  lancamentosContasFixas?: LancamentoFinanceiro[];
+  periodoCarregado?: PeriodoCarregado;
+  /** Saldo de todo o historico (somado no banco). */
+  saldoRealizado?: number;
   contas: ContaFinanceiraData[];
   formasPagamento: FormaPagamentoConfigData[];
   campanhas: CampanhaFinanceiroOption[];
@@ -46,48 +52,14 @@ type Props = {
 
 type SituacaoFiltro = "ativos" | "cancelados" | "todos";
 
-const periodoOptions: { value: PeriodoFinanceiro; label: string }[] = [
-  { value: "todos", label: "Todos" },
-  { value: "hoje", label: "Hoje" },
-  { value: "semana", label: "Semana" },
-  { value: "mes", label: "Mês" },
-  { value: "ano", label: "Ano" },
+// O periodo e carregado pelo servidor (so ele vem para a tela). "Tudo"
+// traz o historico inteiro e pode demorar mais.
+const periodoOptions: { value: PeriodoCarregado; label: string }[] = [
+  { value: "mes", label: "Este mês" },
+  { value: "anterior", label: "Mês passado" },
+  { value: "ano", label: "Este ano" },
+  { value: "tudo", label: "Tudo (mais lento)" },
 ];
-
-function isSameDay(date: Date, reference: Date) {
-  return (
-    date.getFullYear() === reference.getFullYear() &&
-    date.getMonth() === reference.getMonth() &&
-    date.getDate() === reference.getDate()
-  );
-}
-
-function isWithinPeriod(date: Date, periodo: PeriodoFinanceiro) {
-  const now = new Date();
-
-  if (periodo === "todos") return true;
-  if (periodo === "hoje") return isSameDay(date, now);
-
-  if (periodo === "semana") {
-    const start = new Date(now);
-    start.setDate(now.getDate() - now.getDay());
-    start.setHours(0, 0, 0, 0);
-
-    const end = new Date(start);
-    end.setDate(start.getDate() + 7);
-
-    return date >= start && date < end;
-  }
-
-  if (periodo === "mes") {
-    return (
-      date.getFullYear() === now.getFullYear() &&
-      date.getMonth() === now.getMonth()
-    );
-  }
-
-  return date.getFullYear() === now.getFullYear();
-}
 
 function isCancelado(item: LancamentoFinanceiro) {
   return (
@@ -199,13 +171,23 @@ function baixarCsv(
   URL.revokeObjectURL(url);
 }
 
-export default function FinanceiroClient({ lancamentos, contas, formasPagamento, campanhas, clientes, contasFixas = [] }: Props) {
+export default function FinanceiroClient({
+  lancamentos,
+  lancamentosContasFixas,
+  periodoCarregado = "mes",
+  saldoRealizado,
+  contas,
+  formasPagamento,
+  campanhas,
+  clientes,
+  contasFixas = [],
+}: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [modalAberto, setModalAberto] = useState(false);
   const [busca, setBusca] = useState("");
   const [tipo, setTipo] = useState("todos");
-  const [periodo, setPeriodo] = useState<PeriodoFinanceiro>("mes");
+  const periodo = periodoCarregado;
   const [categoria, setCategoria] = useState("todas");
   const [situacao, setSituacao] = useState<SituacaoFiltro>("ativos");
   const [feedback, setFeedback] = useState<{
@@ -237,13 +219,11 @@ export default function FinanceiroClient({ lancamentos, contas, formasPagamento,
     const termo = normalizarTexto(busca.trim());
 
     return lancamentos.filter((item) => {
-      const data = new Date(item.data);
       const cancelado = isCancelado(item);
       const matchesSituacao =
         situacao === "todos" ||
         (situacao === "cancelados" ? cancelado : !cancelado);
       const matchesTipo = tipo === "todos" || item.tipo === tipo;
-      const matchesPeriodo = isWithinPeriod(data, periodo);
       const matchesCategoria =
         categoria === "todas" || item.categoria === categoria;
       const textoBusca = normalizarTexto(
@@ -254,12 +234,11 @@ export default function FinanceiroClient({ lancamentos, contas, formasPagamento,
       return (
         matchesSituacao &&
         matchesTipo &&
-        matchesPeriodo &&
         matchesCategoria &&
         matchesBusca
       );
     });
-  }, [busca, categoria, lancamentos, periodo, situacao, tipo]);
+  }, [busca, categoria, lancamentos, situacao, tipo]);
 
   const resumo = useMemo(
     () => calcularResumo(lancamentosFiltrados),
@@ -267,8 +246,8 @@ export default function FinanceiroClient({ lancamentos, contas, formasPagamento,
   );
 
   const saldoGeral = useMemo(
-    () => calcularResumo(lancamentos).saldo,
-    [lancamentos],
+    () => saldoRealizado ?? calcularResumo(lancamentos).saldo,
+    [saldoRealizado, lancamentos],
   );
 
   return (
@@ -288,7 +267,7 @@ export default function FinanceiroClient({ lancamentos, contas, formasPagamento,
               Financeiro
             </h1>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-300">
-              Controle entradas, despesas, saldo operacional e acompanhe o caixa da clínica com leitura rápida para tomada de decisão.
+              Contas para pagar primeiro; embaixo, os lançamentos do período escolhido. Para ver como está o mês, use o Painel do Dono.
             </p>
 
             <div className="mt-5 flex flex-wrap gap-3 text-sm">
@@ -327,12 +306,10 @@ export default function FinanceiroClient({ lancamentos, contas, formasPagamento,
 
       <ContasFixasPainel
         contasFixas={contasFixas}
-        lancamentos={lancamentos}
+        lancamentos={lancamentosContasFixas ?? lancamentos}
         contas={contas}
         onAtualizado={() => router.refresh()}
       />
-
-      <FinanceiroConfiguracoes contas={contas} formasPagamento={formasPagamento} />
 
       <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-xl shadow-slate-900/[0.05] dark:border-white/10 dark:bg-slate-950/70 dark:shadow-black/20 md:p-5">
         <div className="mb-4 flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-300">
@@ -394,9 +371,13 @@ export default function FinanceiroClient({ lancamentos, contas, formasPagamento,
             <CalendarRange className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
             <select
               value={periodo}
-              onChange={(event) =>
-                setPeriodo(event.target.value as PeriodoFinanceiro)
-              }
+              disabled={isPending}
+              onChange={(event) => {
+                const novo = event.target.value as PeriodoCarregado;
+                startTransition(() => {
+                  router.push(novo === "mes" ? "/financeiro" : `/financeiro?periodo=${novo}`);
+                });
+              }}
               className="h-11 w-full rounded-2xl border border-slate-200 bg-slate-50 pl-11 pr-4 text-sm text-slate-950 outline-none transition focus:border-violet-400 focus:bg-white focus:ring-4 focus:ring-violet-100 dark:border-white/10 dark:bg-white/[0.05] dark:text-white dark:focus:border-violet-300/40 dark:focus:bg-white/[0.075] dark:focus:ring-violet-500/10"
             >
               {periodoOptions.map((option) => (
@@ -494,6 +475,10 @@ export default function FinanceiroClient({ lancamentos, contas, formasPagamento,
           Atualizando financeiro...
         </div>
       ) : null}
+
+      {/* Configuracoes (contas bancarias, formas de pagamento): no fim, pois
+          sao usadas so de vez em quando. */}
+      <FinanceiroConfiguracoes contas={contas} formasPagamento={formasPagamento} />
 
       <NovoLancamentoModal
         open={modalAberto}

@@ -2,9 +2,11 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { AlertTriangle, CheckCircle2, ChevronDown, Clock3 } from "lucide-react";
 
 import { formatarData, formatarMoeda } from "@/lib/format";
 import type { Canal, Numero, PainelDono } from "@/lib/painel-dono";
+import { resumirMes, type ComoEstaOMes } from "@/lib/painel-mes-resumo";
 
 type Detalhe = {
   titulo: string;
@@ -56,12 +58,180 @@ function Linha({ rotulo, children }: { rotulo: string; children: React.ReactNode
   );
 }
 
-function Bloco({ titulo, descricao, children }: { titulo: string; descricao?: string; children: React.ReactNode }) {
+// Bloco recolhivel: fechado mostra so o titulo e uma linha de resumo; o
+// detalhe abre ao tocar (sem carregar nada a mais).
+function Bloco({
+  titulo,
+  descricao,
+  resumo,
+  aberto = false,
+  children,
+}: {
+  titulo: string;
+  descricao?: string;
+  resumo?: string;
+  aberto?: boolean;
+  children: React.ReactNode;
+}) {
   return (
-    <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-      <h2 className="text-lg font-bold text-slate-950">{titulo}</h2>
-      {descricao ? <p className="mt-0.5 text-xs text-slate-500">{descricao}</p> : null}
-      <div className="mt-4">{children}</div>
+    <details open={aberto} className="group rounded-3xl border border-slate-200 bg-white shadow-sm">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 p-4 sm:p-5 [&::-webkit-details-marker]:hidden">
+        <div className="min-w-0">
+          <h2 className="text-lg font-bold text-slate-950">{titulo}</h2>
+          {resumo ? <p className="mt-0.5 text-sm font-semibold text-slate-600">{resumo}</p> : null}
+        </div>
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-600">
+          <span className="group-open:hidden">Ver</span>
+          <span className="hidden group-open:inline">Fechar</span>
+          <ChevronDown className="size-4 transition group-open:rotate-180" />
+        </span>
+      </summary>
+      <div className="border-t border-slate-100 px-4 pb-4 pt-3 sm:px-5 sm:pb-5">
+        {descricao ? <p className="mb-3 text-xs text-slate-500">{descricao}</p> : null}
+        {children}
+      </div>
+    </details>
+  );
+}
+
+/* ------------------------------------------------------ como esta o mes */
+
+function juntar(...numeros: Numero[]): Numero {
+  return {
+    valor: Math.round(numeros.reduce((soma, item) => soma + item.valor, 0) * 100) / 100,
+    itens: numeros.flatMap((item) => item.itens),
+  };
+}
+
+function ComoEstaOMesCard({ mes, abrir }: { mes: ComoEstaOMes; abrir: AbrirDetalhe }) {
+  const r = resumirMes(mes);
+  const contas = juntar(mes.contasPagas, mes.contasAPagar);
+  const semContas = r.contasTotal <= 0;
+
+  const tom =
+    r.situacao === "coberto"
+      ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+      : r.situacao === "agenda-cobre"
+        ? "border-amber-200 bg-amber-50 text-amber-900"
+        : "border-rose-200 bg-rose-50 text-rose-900";
+  const Icone = r.situacao === "coberto" ? CheckCircle2 : r.situacao === "agenda-cobre" ? Clock3 : AlertTriangle;
+  const nomeGarantido = mes.aReceber.valor > 0 ? "A agenda marcada e as vendas a receber" : "A agenda marcada";
+
+  return (
+    <section className="rounded-3xl border border-violet-200 bg-white p-4 shadow-sm sm:p-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-xl font-bold text-slate-950">Como está {mes.mesLabel.toLowerCase()}</h2>
+        <span className="text-xs font-semibold text-slate-500">
+          {mes.diasRestantes === 0 ? "Último dia do mês" : `Faltam ${mes.diasRestantes} ${mes.diasRestantes === 1 ? "dia" : "dias"} para acabar o mês`}
+        </span>
+      </div>
+
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <Cartao tom="verde">
+          <Rotulo>Já entrou</Rotulo>
+          <Valor
+            numero={mes.entrou}
+            titulo={`Já entrou em ${mes.mesLabel.toLowerCase()}`}
+            subtitulo="recebido de verdade (Pix, cartão, dinheiro, sinais)"
+            abrir={abrir}
+            className="mt-1 block text-3xl font-bold text-emerald-700"
+          />
+          <div className="mt-3">
+            <Linha rotulo="Marcado na agenda até o fim do mês">
+              <Valor
+                numero={mes.agenda}
+                titulo="Já marcado na agenda"
+                subtitulo="horários até o fim do mês, sem o sinal já pago"
+                abrir={abrir}
+                className="text-emerald-700"
+              />
+            </Linha>
+            {mes.aReceber.valor > 0 ? (
+              <Linha rotulo="A receber (vendas pendentes)">
+                <Valor numero={mes.aReceber} titulo="A receber" subtitulo="vendas lançadas como pendentes" abrir={abrir} />
+              </Linha>
+            ) : null}
+          </div>
+        </Cartao>
+
+        <Cartao>
+          <Rotulo>Contas do mês</Rotulo>
+          <Valor
+            numero={contas}
+            titulo={`Contas de ${mes.mesLabel.toLowerCase()}`}
+            subtitulo="pagas + que faltam pagar"
+            abrir={abrir}
+            className="mt-1 block text-3xl font-bold text-slate-900"
+          />
+          <div className="mt-3">
+            <Linha rotulo="Já pagas">
+              <Valor numero={mes.contasPagas} titulo="Contas já pagas" subtitulo="inclui anúncios e taxas da maquininha" abrir={abrir} />
+            </Linha>
+            <Linha rotulo="Faltam pagar">
+              <Valor numero={mes.contasAPagar} titulo="Contas que faltam pagar" abrir={abrir} className="text-amber-700" />
+            </Linha>
+          </div>
+          {mes.proximaConta ? (
+            <p className={`mt-2 text-xs font-semibold ${mes.proximaConta.atrasada ? "text-rose-700" : "text-slate-500"}`}>
+              {mes.proximaConta.atrasada ? "Atrasada" : "Próxima"}: {mes.proximaConta.titulo} · {formatarMoeda(mes.proximaConta.valor)} ·{" "}
+              {mes.proximaConta.atrasada ? "venceu" : "vence"} {mes.proximaConta.vence}
+              {mes.atrasadas > 1 ? ` (${mes.atrasadas} atrasadas)` : ""}
+            </p>
+          ) : null}
+        </Cartao>
+      </div>
+
+      {semContas ? (
+        <p className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
+          Nenhuma conta lançada para este mês ainda. Cadastre as contas fixas no Financeiro para ver quanto falta para cobrir o mês.
+        </p>
+      ) : (
+        <>
+          <div className="mt-4">
+            <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+              <div className="h-full bg-emerald-500" style={{ width: `${r.barra.entrou * 100}%` }} />
+              <div
+                className="h-full bg-emerald-200"
+                style={{
+                  width: `${r.barra.agenda * 100}%`,
+                  backgroundImage:
+                    "repeating-linear-gradient(45deg, rgba(255,255,255,.55) 0 4px, transparent 4px 8px)",
+                }}
+              />
+            </div>
+            <p className="mt-1.5 text-[11px] text-slate-500">
+              Verde: contas já cobertas pelo que entrou · listrado: o que a agenda marcada ainda cobre
+            </p>
+          </div>
+
+          <div className={`mt-3 flex items-start gap-2.5 rounded-2xl border p-3 text-sm font-semibold ${tom}`}>
+            <Icone className="mt-0.5 size-5 shrink-0" />
+            <p className="leading-5">
+              {r.situacao === "coberto" ? (
+                <>
+                  As contas do mês já estão cobertas. Sobraram {formatarMoeda(r.sobraAgora)} até agora
+                  {r.garantido > 0 ? `; com a agenda marcada, pode chegar a ${formatarMoeda(r.sobraComAgenda)}` : ""}.
+                </>
+              ) : r.situacao === "agenda-cobre" ? (
+                <>
+                  Faltam {formatarMoeda(r.falta)} para cobrir as contas do mês. {nomeGarantido} (
+                  {formatarMoeda(r.garantido)}) já cobre isso, se todas vierem. Pode sobrar {formatarMoeda(r.sobraComAgenda)}.
+                </>
+              ) : (
+                <>
+                  Faltam {formatarMoeda(r.falta)} para cobrir as contas do mês.
+                  {r.garantido > 0 ? ` ${nomeGarantido} já cobre ${formatarMoeda(r.garantido)}.` : ""} Ainda precisa
+                  entrar {formatarMoeda(r.faltaDepoisDaAgenda)}
+                  {r.clientes > 0 && mes.mediaAtendimento
+                    ? `: umas ${r.clientes} ${r.clientes === 1 ? "cliente" : "clientes"} (média de ${formatarMoeda(mes.mediaAtendimento)} por atendimento)`
+                    : ""}
+                  .
+                </>
+              )}
+            </p>
+          </div>
+        </>
+      )}
     </section>
   );
 }
@@ -170,7 +340,7 @@ function textoRetorno(valor: number | null) {
   return `${formatarMoeda(valor)} por R$ 1`;
 }
 
-export default function PainelDonoClient({ dados }: { dados: PainelDono }) {
+export default function PainelDonoClient({ dados, mes }: { dados: PainelDono; mes?: ComoEstaOMes | null }) {
   const [detalhe, setDetalhe] = useState<Detalhe | null>(null);
   const abrir: AbrirDetalhe = setDetalhe;
   const { entrou, saiu, clientes, anuncios } = dados;
@@ -185,8 +355,15 @@ export default function PainelDonoClient({ dados }: { dados: PainelDono }) {
 
   return (
     <div className="space-y-5">
+      {mes ? <ComoEstaOMesCard mes={mes} abrir={abrir} /> : null}
+
       {/* ---------------------------------------------- Bloco 1 */}
-      <Bloco titulo="Resumo do período" descricao="Dinheiro que de fato entrou e saiu (pago) nas datas escolhidas.">
+      <Bloco
+        titulo={`Resumo · ${dados.periodo.label}`}
+        descricao="Dinheiro que de fato entrou e saiu (pago) nas datas escolhidas."
+        resumo={`Entrou ${formatarMoeda(entrou.total.valor)} · Saiu ${formatarMoeda(saiu.total.valor)} · Sobrou ${formatarMoeda(dados.sobrou)}`}
+        aberto={dados.periodo.chave !== "mes"}
+      >
         <div className="grid gap-3 lg:grid-cols-3">
           <Cartao>
             <Rotulo>Quanto entrou</Rotulo>
@@ -252,7 +429,10 @@ export default function PainelDonoClient({ dados }: { dados: PainelDono }) {
       </Bloco>
 
       {/* ---------------------------------------------- Bloco 2 */}
-      <Bloco titulo="Clientes">
+      <Bloco
+        titulo="Clientes"
+        resumo={`${clientes.atendimentos.valor} ${clientes.atendimentos.valor === 1 ? "atendimento" : "atendimentos"} · ${clientes.novos.valor} ${clientes.novos.valor === 1 ? "nova" : "novas"} · ${clientes.faltas.valor} ${clientes.faltas.valor === 1 ? "falta" : "faltas"}`}
+      >
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <Cartao>
             <Rotulo>Clientes novos</Rotulo>
@@ -331,6 +511,7 @@ export default function PainelDonoClient({ dados }: { dados: PainelDono }) {
       {/* ---------------------------------------------- Bloco 3 */}
       <Bloco
         titulo="Anúncios"
+        resumo={`Gastou ${formatarMoeda(anuncios.gasto.total.valor)} · ${anuncios.clientes.total.valor} ${anuncios.clientes.total.valor === 1 ? "cliente" : "clientes"} · renderam ${formatarMoeda(anuncios.renderam.total.valor)}`}
         descricao="Só conta quem veio de clique pago (Google Ads ou Instagram Ads). Cliente do anúncio = cadastrou ou comprou pelo anúncio no período."
       >
         <div className="overflow-x-auto">

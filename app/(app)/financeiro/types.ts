@@ -1,5 +1,8 @@
 export type TipoLancamento = "ENTRADA" | "SAIDA";
 
+/** Periodo que a tela carrega do banco (so ele, para ficar leve). */
+export type PeriodoCarregado = "mes" | "anterior" | "ano" | "tudo";
+
 export type PeriodoFinanceiro =
   | "todos"
   | "hoje"
