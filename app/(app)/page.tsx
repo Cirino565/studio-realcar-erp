@@ -344,6 +344,7 @@ export default async function Home() {
         nascimento: true,
         whatsapp: true,
         telefone: true,
+        reativacaoSituacao: true,
       },
     }),
 
@@ -1260,6 +1261,9 @@ export default async function Home() {
                 const chamadaRecente = aniversarioEnviado.has(cliente.id)
                   ? undefined
                   : chamadasAniversario.get(cliente.id);
+                // Tocou em "Nao quero receber" (ou "Nao quer mais" no Retornos).
+                const naoQuerReceber =
+                  !aniversarioEnviado.has(cliente.id) && cliente.reativacaoSituacao === "Não quer mais";
 
                 return (
                   <div key={cliente.id} className="flex items-center justify-between gap-3 rounded-2xl border border-rose-100 bg-rose-50/60 p-3">
@@ -1268,13 +1272,17 @@ export default async function Home() {
                         {cliente.nome}
                       </Link>
                       <p className="mt-0.5 text-xs font-semibold text-rose-600">Aniversário hoje</p>
-                      {chamadaRecente ? (
+                      {naoQuerReceber ? (
+                        <p className="mt-0.5 text-[11px] font-semibold leading-4 text-slate-500">
+                          Pediu para não receber mensagens.
+                        </p>
+                      ) : chamadaRecente ? (
                         <p className="mt-0.5 text-[11px] font-semibold leading-4 text-amber-700">
                           {textoChamadaRecente(chamadaRecente, agora)}. Melhor não mandar outra agora.
                         </p>
                       ) : null}
                     </div>
-                    {chamadaRecente ? (
+                    {naoQuerReceber || chamadaRecente ? (
                       <span className="inline-flex min-h-9 shrink-0 items-center rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-xs font-bold text-slate-500">
                         Pular
                       </span>

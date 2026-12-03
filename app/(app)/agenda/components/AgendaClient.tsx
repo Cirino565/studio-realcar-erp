@@ -26,6 +26,7 @@ import PreReservasPainel from "./PreReservasPainel";
 import ProximoHorarioEscolha, { type TipoProximoHorario } from "./ProximoHorarioEscolha";
 import type { PreReservasDaAgenda } from "@/lib/pre-reserva-lista";
 import type { RemarcacaoPendente } from "@/lib/remarcacao";
+import type { PresenteAniversarioAviso } from "@/components/aniversario/AvisoPresenteAniversario";
 import {
   lerProcedimentosExtras,
   type ProcedimentoExtraAgenda,
@@ -117,6 +118,7 @@ type Props = {
   kits: KitVendaOption[];
   formasPagamento: FormaPagamentoFinalizacao[];
   pacotesAbertos: PacoteAbertoFinalizacao[];
+  presentesAniversario?: PresenteAniversarioAviso[];
   podeAutorizarEstoqueNegativo: boolean;
   areaPadraoAgendamento: "estetica" | "cilios" | null;
   initialDate: string;
@@ -306,6 +308,7 @@ export default function AgendaClient({
   kits,
   formasPagamento,
   pacotesAbertos,
+  presentesAniversario = [],
   podeAutorizarEstoqueNegativo,
   areaPadraoAgendamento,
   initialDate,
@@ -881,6 +884,7 @@ export default function AgendaClient({
         onClienteUpdated={atualizarClienteNoFluxo}
         onEvolucaoRegistrada={marcarEvolucaoConcluida}
         pacotesAbertos={pacotesAbertos}
+        presentesAniversario={presentesAniversario}
         formasPagamento={formasPagamento}
         servicos={servicos}
         procedimentosAdicionais={

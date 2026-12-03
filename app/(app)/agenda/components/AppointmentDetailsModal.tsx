@@ -43,6 +43,9 @@ import {
   somaValorExtras,
 } from "@/lib/procedimentos-extras";
 import { FecharPacoteCard } from "@/components/pacotes/PacotesNaAgenda";
+import AvisoPresenteAniversario, {
+  type PresenteAniversarioAviso,
+} from "@/components/aniversario/AvisoPresenteAniversario";
 import AvisoPacoteAberto, {
   type PacoteParaAviso,
 } from "@/components/pacotes/AvisoPacoteAberto";
@@ -137,6 +140,7 @@ type Props = {
   onEvolucaoRegistrada: (agendamentoId: number) => void;
   procedimentosAdicionais?: AppointmentDetails[];
   pacotesAbertos?: (PacoteParaAviso & { clienteId: number })[];
+  presentesAniversario?: PresenteAniversarioAviso[];
   formasPagamento?: { id: number; nome: string }[];
   servicos?: { id: number; nome: string; duracaoPadrao: number; valorPadrao: number }[];
 };
@@ -272,6 +276,7 @@ export default function AppointmentDetailsModal({
   onEvolucaoRegistrada,
   procedimentosAdicionais = [],
   pacotesAbertos = [],
+  presentesAniversario = [],
   formasPagamento = [],
   servicos = [],
 }: Props) {
@@ -567,6 +572,14 @@ export default function AppointmentDetailsModal({
             currentAppointment.status !== "Atendido" &&
             currentAppointment.naturezaAtendimento !== "RETORNO" ? (
               <AvisoSinalPago valorSinal={currentAppointment.valorSinal ?? 0} />
+            ) : null}
+
+            {currentAppointment.status !== "Cancelado" ? (
+              <AvisoPresenteAniversario
+                presente={presentesAniversario.find(
+                  (presente) => presente.clienteId === currentAppointment.clienteId,
+                )}
+              />
             ) : null}
 
             <AvisoPacoteAberto

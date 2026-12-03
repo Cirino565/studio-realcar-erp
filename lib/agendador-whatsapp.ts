@@ -1,8 +1,9 @@
+import { enviarAniversariosPendentes } from "@/lib/aniversario-automatico";
 import { enviarConfirmacoesPendentes } from "@/lib/confirmacao-automatica";
-import { modoConfirmacaoAutomatica } from "@/lib/whatsapp-api";
+import { modoAniversarioAutomatico, modoConfirmacaoAutomatica } from "@/lib/whatsapp-api";
 
-// Relogio do servidor: a cada 15 minutos ve se ha confirmacao para mandar.
-// Leve: quando o WhatsApp automatico esta desligado, nem consulta o banco.
+// Relogio do servidor: a cada 15 minutos ve se ha confirmacao ou aniversario
+// para mandar. Leve: o que estiver desligado nem consulta o banco.
 const INTERVALO_MS = 15 * 60 * 1000;
 
 declare global {
@@ -15,15 +16,31 @@ export function iniciarAgendadorWhatsapp() {
 
   let rodando = false;
   async function rodada() {
-    if (rodando || modoConfirmacaoAutomatica() === "desligado") return;
+    const confirmacaoLigada = modoConfirmacaoAutomatica() !== "desligado";
+    const aniversarioLigado = modoAniversarioAutomatico() !== "desligado";
+    if (rodando || (!confirmacaoLigada && !aniversarioLigado)) return;
     rodando = true;
     try {
-      const resultado = await enviarConfirmacoesPendentes();
-      if (resultado.enviados > 0) {
-        console.log(`[whatsapp] confirmações enviadas: ${resultado.enviados} (${resultado.motivo})`);
+      if (confirmacaoLigada) {
+        try {
+          const resultado = await enviarConfirmacoesPendentes();
+          if (resultado.enviados > 0) {
+            console.log(`[whatsapp] confirmações enviadas: ${resultado.enviados} (${resultado.motivo})`);
+          }
+        } catch (erro) {
+          console.error("[whatsapp] erro na rodada de confirmações", erro);
+        }
       }
-    } catch (erro) {
-      console.error("[whatsapp] erro na rodada de confirmações", erro);
+      if (aniversarioLigado) {
+        try {
+          const resultado = await enviarAniversariosPendentes();
+          if (resultado.enviados > 0) {
+            console.log(`[whatsapp] aniversários enviados: ${resultado.enviados} (${resultado.motivo})`);
+          }
+        } catch (erro) {
+          console.error("[whatsapp] erro na rodada de aniversários", erro);
+        }
+      }
     } finally {
       rodando = false;
     }

@@ -4,6 +4,7 @@ import { isGoogleDriveConfigured } from "@/lib/google-drive";
 import { prisma } from "@/lib/prisma";
 import { listarRemarcacoesPendentes } from "@/lib/remarcacao";
 import { listarPreReservasParaConfirmar } from "@/lib/pre-reserva-lista";
+import { listarPresentesPendentes } from "@/lib/aniversario-automatico";
 
 import AgendaClient from "./components/AgendaClient";
 
@@ -303,9 +304,11 @@ export default async function AgendaPage({ searchParams }: AgendaPageProps) {
 
   // Clientes que desmarcaram e ainda nao tem nova data, e pre-reservas dos
   // proximos 7 dias ainda sem confirmacao.
-  const [remarcacoesPendentes, preReservas] = await Promise.all([
+  const [remarcacoesPendentes, preReservas, presentesAniversario] = await Promise.all([
     listarRemarcacoesPendentes(),
     listarPreReservasParaConfirmar(),
+    // Presente de aniversario ainda nao entregue (aviso nos detalhes).
+    listarPresentesPendentes(),
   ]);
 
   const [agendamentos, bloqueios] = await Promise.all([
@@ -413,6 +416,7 @@ export default async function AgendaPage({ searchParams }: AgendaPageProps) {
         formasPagamento={formasPagamento}
         remarcacoesPendentes={remarcacoesPendentes}
         preReservas={preReservas}
+        presentesAniversario={presentesAniversario}
         pacotesAbertos={pacotesAbertos.filter(
           (pacote) =>
             pacote.status === "Aberto" ||

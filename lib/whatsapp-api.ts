@@ -9,6 +9,11 @@ import { procedimentoEhDepilacao } from "@/lib/whatsapp";
 //   WHATSAPP_CONFIRMACAO_HORA hora a partir da qual envia (padrao 10)
 //   TELNYX_MESSAGING_PROFILE_ID  perfil de mensagens da Telnyx (obrigatorio
 //                             quando o numero do WhatsApp nao e da Telnyx)
+//
+// Aniversario automatico (presente), separado da confirmacao:
+//   WHATSAPP_ANIVERSARIO            "ligado" (clientes) | "teste" (so o numero de teste)
+//   WHATSAPP_TEMPLATE_ANIVERSARIO   nome do modelo aprovado (padrao aniversario_presente)
+//   WHATSAPP_ANIVERSARIO_PRESENTE   texto do presente (padrao: o creme CH-01)
 
 const URL_TELNYX = "https://api.telnyx.com/v2/messages/whatsapp";
 
@@ -129,6 +134,104 @@ export async function enviarConfirmacaoWhatsapp(dados: DadosConfirmacao) {
     return { ok: true as const, template };
   } catch (erro) {
     console.error("[whatsapp] falha no envio", erro);
+    return { ok: false as const, erro: "Sem resposta da Telnyx.", template };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Aniversario com presente (modelo de Marketing, botoes Quero agendar / Nao
+// quero receber). Liga e desliga sozinho, sem mexer na confirmacao.
+
+export const TEMPLATE_ANIVERSARIO = "aniversario_presente";
+export const PRESENTE_ANIVERSARIO_PADRAO = "um Creme Hidratante Principia CH-01 (valor R$ 39)";
+/** Quantos dias o presente vale depois do aniversario. */
+export const DIAS_VALIDADE_PRESENTE = 30;
+
+export function modoAniversarioAutomatico(): ModoConfirmacao {
+  if (!process.env.TELNYX_API_KEY || !process.env.WHATSAPP_NUMERO_STUDIO) return "desligado";
+  const modo = (process.env.WHATSAPP_ANIVERSARIO || "").trim().toLowerCase();
+  if (modo === "ligado") return "ligado";
+  if (modo === "teste" && process.env.WHATSAPP_TELEFONE_TESTE) return "teste";
+  return "desligado";
+}
+
+export function templateDoAniversario() {
+  return (process.env.WHATSAPP_TEMPLATE_ANIVERSARIO || "").trim() || TEMPLATE_ANIVERSARIO;
+}
+
+export function presenteDoAniversario() {
+  return (process.env.WHATSAPP_ANIVERSARIO_PRESENTE || "").trim() || PRESENTE_ANIVERSARIO_PADRAO;
+}
+
+export type DadosAniversario = {
+  /** 0 no modo teste (o numero de teste nao e uma cliente). */
+  clienteId: number;
+  telefone: string;
+  primeiroNome: string;
+  presente: string;
+  validoAte: string; // "15/01"
+};
+
+/** Manda o "Feliz aniversario" com o presente (modelo aprovado pela Meta). */
+export async function enviarAniversarioWhatsapp(dados: DadosAniversario) {
+  const chave = process.env.TELNYX_API_KEY;
+  const de = telefoneInternacional(process.env.WHATSAPP_NUMERO_STUDIO);
+  const para = telefoneInternacional(dados.telefone);
+  const template = templateDoAniversario();
+  if (!chave || !de) return { ok: false as const, erro: "WhatsApp automático não configurado.", template };
+  if (!para) return { ok: false as const, erro: "Telefone da cliente inválido.", template };
+
+  const perfil = (process.env.TELNYX_MESSAGING_PROFILE_ID || "").trim();
+  const corpo = {
+    from: de,
+    to: para,
+    ...(perfil ? { messaging_profile_id: perfil } : {}),
+    whatsapp_message: {
+      type: "template",
+      template: {
+        name: template,
+        language: { policy: "deterministic", code: "pt_BR" },
+        components: [
+          {
+            type: "body",
+            parameters: [
+              { type: "text", text: textoVariavel(dados.primeiroNome) },
+              { type: "text", text: textoVariavel(dados.presente) },
+              { type: "text", text: textoVariavel(dados.validoAte) },
+            ],
+          },
+          {
+            type: "button",
+            sub_type: "quick_reply",
+            index: 0,
+            parameters: [{ type: "payload", payload: `ANIVERSARIO_AGENDAR:${dados.clienteId}` }],
+          },
+          {
+            type: "button",
+            sub_type: "quick_reply",
+            index: 1,
+            parameters: [{ type: "payload", payload: `SAIR_LISTA:${dados.clienteId}` }],
+          },
+        ],
+      },
+    },
+  };
+
+  try {
+    const resposta = await fetch(URL_TELNYX, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" },
+      body: JSON.stringify(corpo),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!resposta.ok) {
+      const texto = (await resposta.text().catch(() => "")).slice(0, 500);
+      console.error("[whatsapp] aniversario recusado", resposta.status, texto);
+      return { ok: false as const, erro: `Telnyx respondeu ${resposta.status}.`, template };
+    }
+    return { ok: true as const, template };
+  } catch (erro) {
+    console.error("[whatsapp] falha no envio do aniversario", erro);
     return { ok: false as const, erro: "Sem resposta da Telnyx.", template };
   }
 }

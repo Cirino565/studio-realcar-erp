@@ -4,7 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { enviarPush } from "@/lib/push";
 import { finalTelefone } from "@/lib/whatsapp-api";
 
-// Respostas das clientes aos botoes da confirmacao (Confirmo / Preciso remarcar).
+// Respostas das clientes aos botoes da confirmacao (Confirmo / Preciso remarcar)
+// e do aniversario (Quero agendar / Nao quero receber).
 
 const FUSO = "America/Sao_Paulo";
 
@@ -102,7 +103,11 @@ export async function processarEventoWhatsapp(corpo: string) {
   let acao = "registrado";
   let agendamentoId: number | null = null;
 
-  if (recebida) {
+  const respostaAniversario = recebida && telefone ? await tratarBotaoAniversario(corpo, telefone) : null;
+
+  if (respostaAniversario) {
+    acao = respostaAniversario;
+  } else if (recebida) {
     // O formato do clique no botao muda conforme a plataforma: procura o codigo
     // CONFIRMAR:id / REMARCAR:id em qualquer lugar do aviso, e se nao houver,
     // o texto do botao ("Confirmo" / "Preciso remarcar").
@@ -216,4 +221,106 @@ async function pedirRemarcacao(agendamento: AgendamentoResposta) {
     tag: `remarcar-${agendamento.id}`,
   }).catch(() => undefined);
   return "pediu para remarcar (equipe avisada)";
+}
+
+// ---------------------------------------------------------------------------
+// Botoes da mensagem de aniversario.
+
+/**
+ * "Quero agendar": avisa no celular da equipe. "Nao quero receber": a cliente
+ * sai de todas as mensagens de chamada (retorno, aniversario, promocao), como o
+ * "Nao quer mais" do Retornos. Devolve null quando o aviso nao e desses botoes.
+ */
+async function tratarBotaoAniversario(corpo: string, telefone: string): Promise<string | null> {
+  const codigo = corpo.match(/\b(ANIVERSARIO_AGENDAR|SAIR_LISTA):(\d{1,9})\b/);
+  let pedido: "AGENDAR" | "SAIR" | null = codigo
+    ? codigo[1] === "ANIVERSARIO_AGENDAR"
+      ? "AGENDAR"
+      : "SAIR"
+    : null;
+  if (!pedido) {
+    const conteudo = normalizar(corpo);
+    if (/"(text|title|body)"\s*:\s*"quero agendar"/.test(conteudo)) pedido = "AGENDAR";
+    else if (/"(text|title|body)"\s*:\s*"nao quero receber"/.test(conteudo)) pedido = "SAIR";
+  }
+  if (!pedido) return null;
+
+  const id = codigo ? Number(codigo[2]) : null;
+
+  // Modo teste: o numero de teste nao e uma cliente.
+  if (id === 0) {
+    if (pedido === "AGENDAR") {
+      await enviarPush({
+        titulo: "Teste do aniversário",
+        corpo: 'O botão "Quero agendar" funcionou. Com clientes de verdade, este aviso traz o nome dela.',
+        url: "/",
+        tag: "aniversario-teste",
+      }).catch(() => undefined);
+      return "teste aniversário: quero agendar (aviso enviado)";
+    }
+    return "teste aniversário: não quero receber (nada mudou)";
+  }
+
+  const cliente = await acharCliente(id, telefone);
+  if (!cliente) return `aniversário (${pedido === "AGENDAR" ? "quero agendar" : "não quero receber"}): cliente não encontrada`;
+
+  if (pedido === "AGENDAR") {
+    await prisma.auditoria.create({
+      data: {
+        modulo: "Clientes",
+        acao: "Cliente quer agendar (aniversário)",
+        entidade: "Cliente",
+        entidadeId: String(cliente.id),
+        usuario: "Cliente (WhatsApp)",
+        detalhes: `${cliente.nome} tocou em "Quero agendar" na mensagem de aniversário.`,
+      },
+    });
+    await enviarPush({
+      titulo: "Quer agendar (aniversário)",
+      corpo: `${cliente.nome}\nTocou em "Quero agendar" na mensagem de aniversário.\nChame no WhatsApp para marcar o horário.`,
+      url: `/clientes/${cliente.id}`,
+      tag: `aniversario-${cliente.id}`,
+    }).catch(() => undefined);
+    return "aniversário: quer agendar (equipe avisada)";
+  }
+
+  await prisma.$transaction([
+    prisma.cliente.update({
+      where: { id: cliente.id },
+      data: { reativacaoSituacao: "Não quer mais", reativacaoVoltaEm: null, reativacaoAtualizadaEm: new Date() },
+    }),
+    prisma.auditoria.create({
+      data: {
+        modulo: "Clientes",
+        acao: "Cliente não quer receber mensagens",
+        entidade: "Cliente",
+        entidadeId: String(cliente.id),
+        usuario: "Cliente (WhatsApp)",
+        detalhes: `${cliente.nome} tocou em "Não quero receber". Saiu das mensagens de retorno, aniversário e promoção.`,
+      },
+    }),
+  ]);
+  return "aniversário: não quer receber (saiu das mensagens)";
+}
+
+async function acharCliente(id: number | null, telefone: string) {
+  const final = finalTelefone(telefone);
+  if (final.length !== 8) return null;
+  const doTelefone = (cliente: { whatsapp: string | null; telefone: string | null }) =>
+    finalTelefone(cliente.whatsapp) === final || finalTelefone(cliente.telefone) === final;
+  const selecao = { id: true, nome: true, whatsapp: true, telefone: true } as const;
+
+  if (id) {
+    const porId = await prisma.cliente.findUnique({ where: { id }, select: selecao });
+    // So vale se quem respondeu for mesmo a cliente da mensagem.
+    if (porId && doTelefone(porId)) return porId;
+  }
+
+  // Sem codigo: procura pelo telefone (ultimos 4 digitos no banco, confere os 8).
+  const parecidos = await prisma.cliente.findMany({
+    where: { OR: [{ whatsapp: { contains: final.slice(-4) } }, { telefone: { contains: final.slice(-4) } }] },
+    select: selecao,
+    take: 50,
+  });
+  return parecidos.find(doTelefone) ?? null;
 }

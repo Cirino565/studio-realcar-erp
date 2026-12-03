@@ -157,7 +157,12 @@ export default async function ComunicacoesPage({ searchParams }: ComunicacoesPag
       take: 20,
     }),
     prisma.cliente.findMany({
-      where: { nascimento: { not: null }, status: { not: "Inativa" } },
+      where: {
+        nascimento: { not: null },
+        status: { not: "Inativa" },
+        // Quem pediu para nao receber mensagens fica fora.
+        OR: [{ reativacaoSituacao: null }, { reativacaoSituacao: { not: "Não quer mais" } }],
+      },
       select: { id: true, nome: true, nascimento: true, telefone: true, whatsapp: true },
     }),
     prisma.lead.findMany({
