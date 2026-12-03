@@ -10,11 +10,14 @@ import {
   MessageCircle,
   RotateCcw,
   Search,
+  Send,
 } from "lucide-react";
 import {
   registrarReativacao,
   type AcaoReativacao,
 } from "@/actions/reativacao.actions";
+import { enviarSaudadeOficial } from "@/actions/saudade.actions";
+import { fraseDaSaudade } from "@/lib/saudade-frase";
 import { IndicadorNavegacao } from "@/components/ui/indicador-navegacao";
 
 type ProcedimentoAtrasado = {
@@ -46,7 +49,17 @@ type ClientePausado = {
   aviso?: string | null;
 };
 
+type EnvioOficial = { modo: "teste" | "ligado"; custo: number } | null;
+
+const MAXIMO_POR_ENVIO = 30;
+
+function reais(valor: number) {
+  return valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
 type Props = {
+  /** "Saudade de voce" pelo WhatsApp oficial (null = desligado). */
+  envioOficial?: EnvioOficial;
   itens: ClienteRetorno[];
   pausados?: ClientePausado[];
   semConfiguracao: boolean;
@@ -114,6 +127,7 @@ export default function RetornosClient({
   itens,
   pausados = [],
   semConfiguracao,
+  envioOficial = null,
 }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -126,6 +140,11 @@ export default function RetornosClient({
   const [esperaAberta, setEsperaAberta] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const atualizarEm = useRef<number | null>(null);
+  // Envio oficial: modo de escolher quem recebe (todas marcadas no inicio).
+  const [selecionando, setSelecionando] = useState(false);
+  const [desmarcados, setDesmarcados] = useState<number[]>([]);
+  const [enviandoOficial, setEnviandoOficial] = useState(false);
+  const [resultadoOficial, setResultadoOficial] = useState<string | null>(null);
 
   const visiveis = useMemo(
     () => itens.filter((cliente) => !ocultos.includes(cliente.clienteId)),
@@ -261,6 +280,63 @@ export default function RetornosClient({
     );
   }, [visiveis, busca]);
 
+  // Quem vai receber o envio oficial: as da lista (com telefone), menos as
+  // desmarcadas, no maximo 30 por vez.
+  const comTelefone = filtrados.filter((cliente) => Boolean(cliente.whatsappUrl));
+  const escolhidas = comTelefone
+    .filter((cliente) => !desmarcados.includes(cliente.clienteId))
+    .slice(0, MAXIMO_POR_ENVIO);
+  const idsEscolhidos = new Set(escolhidas.map((cliente) => cliente.clienteId));
+  const custoTotal = envioOficial ? escolhidas.length * envioOficial.custo : 0;
+
+  function alternarEscolha(clienteId: number) {
+    setDesmarcados((atuais) =>
+      atuais.includes(clienteId) ? atuais.filter((id) => id !== clienteId) : [...atuais, clienteId],
+    );
+  }
+
+  async function confirmarEnvioOficial() {
+    if (!envioOficial || escolhidas.length === 0) return;
+    const teste = envioOficial.modo === "teste";
+    const pergunta = teste
+      ? "Modo teste: vai 1 mensagem só, para o seu celular de teste. Enviar?"
+      : `Enviar "Saudade de você" pelo WhatsApp oficial para ${escolhidas.length} ${
+          escolhidas.length === 1 ? "cliente" : "clientes"
+        }? Custo estimado: ${reais(custoTotal)}.`;
+    if (!window.confirm(pergunta)) return;
+
+    setErro(null);
+    setResultadoOficial(null);
+    setEnviandoOficial(true);
+    try {
+      const resultado = await enviarSaudadeOficial(escolhidas.map((cliente) => cliente.clienteId));
+      if (resultado.teste) {
+        setResultadoOficial(
+          resultado.enviados ? "Teste enviado para o seu celular de teste." : `O teste não saiu: ${resultado.falhas[0]?.erro ?? "erro"}`,
+        );
+      } else {
+        const partes = [`${resultado.enviados} ${resultado.enviados === 1 ? "mensagem enviada" : "mensagens enviadas"}`];
+        if (resultado.pulados) partes.push(`${resultado.pulados} já tinha(m) saído da lista`);
+        if (resultado.falhas.length) {
+          partes.push(`não saiu para: ${resultado.falhas.map((falha) => falha.nome).join(", ")}`);
+        }
+        setResultadoOficial(partes.join(" · "));
+        const enviadas = escolhidas.filter((cliente) => !resultado.falhas.some((falha) => falha.nome === cliente.nome));
+        setOcultos((atuais) => [...atuais, ...enviadas.map((cliente) => cliente.clienteId)]);
+        for (const cliente of enviadas) {
+          adicionarNaEspera(cliente, (cliente.tentativas ?? 0) >= 1 ? "Mais tarde" : "Contatada", (cliente.tentativas ?? 0) >= 1 ? 90 : 30);
+        }
+      }
+      setSelecionando(false);
+      setDesmarcados([]);
+      agendarAtualizacao();
+    } catch (error) {
+      setErro(mensagemDeErro(error));
+    } finally {
+      setEnviandoOficial(false);
+    }
+  }
+
   return (
     <div className="app-mobile-safe space-y-4 pb-6 sm:space-y-6 sm:pb-0">
       <section className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-white/[0.06] sm:rounded-3xl sm:p-7">
@@ -335,6 +411,70 @@ export default function RetornosClient({
             </div>
           ) : null}
 
+          {resultadoOficial ? (
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">
+              {resultadoOficial}
+            </div>
+          ) : null}
+
+          {envioOficial && comTelefone.length > 0 ? (
+            <div className="rounded-2xl border border-violet-200 bg-violet-50/70 p-3 dark:border-violet-400/20 dark:bg-violet-500/10">
+              {!selecionando ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="min-w-0 text-xs leading-5 text-violet-900 dark:text-violet-100">
+                    <span className="font-bold">Saudade de você</span> pelo WhatsApp oficial, com os botões
+                    &quot;Quero agendar&quot; e &quot;Não quero receber&quot;.
+                    {envioOficial.modo === "teste" ? " (modo teste: vai só para o seu celular)" : ""}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelecionando(true);
+                      setResultadoOficial(null);
+                    }}
+                    className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-violet-600 px-3 py-2 text-xs font-bold text-white hover:bg-violet-700"
+                  >
+                    <Send className="size-4" />
+                    Escolher e enviar
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-xs leading-5 text-violet-900 dark:text-violet-100">
+                    Todas da lista estão marcadas. Desmarque quem não deve receber
+                    {comTelefone.length > MAXIMO_POR_ENVIO ? ` (vão as ${MAXIMO_POR_ENVIO} primeiras por vez)` : ""}.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={enviandoOficial || escolhidas.length === 0}
+                      onClick={confirmarEnvioOficial}
+                      className="inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-violet-600 px-3 py-2 text-xs font-bold text-white hover:bg-violet-700 disabled:opacity-60"
+                    >
+                      <Send className="size-4" />
+                      {enviandoOficial
+                        ? "Enviando..."
+                        : envioOficial.modo === "teste"
+                          ? "Enviar teste para o meu celular"
+                          : `Enviar para ${escolhidas.length} · ${reais(custoTotal)}`}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={enviandoOficial}
+                      onClick={() => {
+                        setSelecionando(false);
+                        setDesmarcados([]);
+                      }}
+                      className="inline-flex min-h-10 items-center rounded-xl border border-violet-200 bg-white px-3 py-2 text-xs font-bold text-violet-700"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : null}
+
           {filtrados.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/70 p-8 text-center dark:border-emerald-400/20 dark:bg-emerald-500/10">
               <CheckCircle2 className="mx-auto size-7 text-emerald-600 dark:text-emerald-300" />
@@ -368,9 +508,25 @@ export default function RetornosClient({
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
+                        {selecionando && url ? (
+                          <label className="mb-1.5 flex cursor-pointer items-center gap-2 text-xs font-bold text-violet-700">
+                            <input
+                              type="checkbox"
+                              className="size-5 accent-violet-600"
+                              checked={idsEscolhidos.has(cliente.clienteId)}
+                              onChange={() => alternarEscolha(cliente.clienteId)}
+                            />
+                            {idsEscolhidos.has(cliente.clienteId) ? "Vai receber" : "Não vai receber"}
+                          </label>
+                        ) : null}
                         <p className="truncate font-semibold text-slate-900 dark:text-white">
                           {cliente.nome}
                         </p>
+                        {selecionando && idsEscolhidos.has(cliente.clienteId) ? (
+                          <p className="mt-0.5 text-[11px] text-violet-700">
+                            &quot;...já está na época de {fraseDaSaudade(cliente.procedimentos[0]?.nome === "Último atendimento" ? null : cliente.procedimentos[0]?.nome)}&quot;
+                          </p>
+                        ) : null}
                         {(cliente.tentativas ?? 0) >= 1 ? (
                           <p className="mt-1 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800 dark:bg-amber-500/15 dark:text-amber-200">
                             2ª mensagem · já recebeu a 1ª e não marcou

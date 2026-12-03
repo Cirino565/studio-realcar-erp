@@ -18,6 +18,11 @@ import { procedimentoEhDepilacao } from "@/lib/whatsapp";
 // Lembrete de sessoes do pacote (modelo de Utilidade):
 //   WHATSAPP_PACOTES                "ligado" (clientes) | "teste" (so o numero de teste)
 //   WHATSAPP_TEMPLATE_PACOTE        nome do modelo aprovado (padrao lembrete_pacote)
+//
+// "Saudade de voce" (modelo de Marketing), enviado pela pagina Retornos:
+//   WHATSAPP_SAUDADE                "ligado" (clientes) | "teste" (so o numero de teste)
+//   WHATSAPP_TEMPLATE_SAUDADE       nome do modelo aprovado (padrao saudade_de_voce)
+//   WHATSAPP_CUSTO_MARKETING        custo estimado por mensagem, em reais (padrao 0,35)
 
 const URL_TELNYX = "https://api.telnyx.com/v2/messages/whatsapp";
 
@@ -328,6 +333,101 @@ export async function enviarLembretePacoteWhatsapp(dados: DadosLembretePacote) {
     return { ok: true as const, template };
   } catch (erro) {
     console.error("[whatsapp] falha no envio do lembrete de pacote", erro);
+    return { ok: false as const, erro: "Sem resposta da Telnyx.", template };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// "Saudade de voce": convite para voltar (modelo de Marketing), disparado a
+// partir da pagina Retornos. Botoes: Quero agendar / Nao quero receber.
+
+export const TEMPLATE_SAUDADE = "saudade_de_voce";
+
+export function modoSaudade(): ModoConfirmacao {
+  if (!process.env.TELNYX_API_KEY || !process.env.WHATSAPP_NUMERO_STUDIO) return "desligado";
+  const modo = (process.env.WHATSAPP_SAUDADE || "").trim().toLowerCase();
+  if (modo === "ligado") return "ligado";
+  if (modo === "teste" && process.env.WHATSAPP_TELEFONE_TESTE) return "teste";
+  return "desligado";
+}
+
+export function templateDaSaudade() {
+  return (process.env.WHATSAPP_TEMPLATE_SAUDADE || "").trim() || TEMPLATE_SAUDADE;
+}
+
+/** Custo estimado de 1 mensagem de marketing (Meta + Telnyx), em reais. */
+export function custoMensagemMarketing() {
+  const valor = Number(String(process.env.WHATSAPP_CUSTO_MARKETING || "").replace(",", "."));
+  return Number.isFinite(valor) && valor > 0 ? valor : 0.35;
+}
+
+export type DadosSaudade = {
+  /** 0 no modo teste (o numero de teste nao e uma cliente). */
+  clienteId: number;
+  telefone: string;
+  primeiroNome: string;
+  /** "repetir a sua limpeza de pele" / "cuidar de você de novo" */
+  frase: string;
+};
+
+export async function enviarSaudadeWhatsapp(dados: DadosSaudade) {
+  const chave = process.env.TELNYX_API_KEY;
+  const de = telefoneInternacional(process.env.WHATSAPP_NUMERO_STUDIO);
+  const para = telefoneInternacional(dados.telefone);
+  const template = templateDaSaudade();
+  if (!chave || !de) return { ok: false as const, erro: "WhatsApp automático não configurado.", template };
+  if (!para) return { ok: false as const, erro: "Telefone inválido.", template };
+
+  const perfil = (process.env.TELNYX_MESSAGING_PROFILE_ID || "").trim();
+  const corpo = {
+    from: de,
+    to: para,
+    ...(perfil ? { messaging_profile_id: perfil } : {}),
+    whatsapp_message: {
+      type: "template",
+      template: {
+        name: template,
+        language: { policy: "deterministic", code: "pt_BR" },
+        components: [
+          {
+            type: "body",
+            parameters: [
+              { type: "text", text: textoVariavel(dados.primeiroNome) },
+              { type: "text", text: textoVariavel(dados.frase) },
+            ],
+          },
+          {
+            type: "button",
+            sub_type: "quick_reply",
+            index: 0,
+            parameters: [{ type: "payload", payload: `RETORNO_AGENDAR:${dados.clienteId}` }],
+          },
+          {
+            type: "button",
+            sub_type: "quick_reply",
+            index: 1,
+            parameters: [{ type: "payload", payload: `SAIR_LISTA:${dados.clienteId}` }],
+          },
+        ],
+      },
+    },
+  };
+
+  try {
+    const resposta = await fetch(URL_TELNYX, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" },
+      body: JSON.stringify(corpo),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!resposta.ok) {
+      const texto = (await resposta.text().catch(() => "")).slice(0, 500);
+      console.error("[whatsapp] saudade recusada", resposta.status, texto);
+      return { ok: false as const, erro: `Telnyx respondeu ${resposta.status}.`, template };
+    }
+    return { ok: true as const, template };
+  } catch (erro) {
+    console.error("[whatsapp] falha no envio da saudade", erro);
     return { ok: false as const, erro: "Sem resposta da Telnyx.", template };
   }
 }
