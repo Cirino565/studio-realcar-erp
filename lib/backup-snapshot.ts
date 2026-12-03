@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 
-export const BACKUP_SNAPSHOT_VERSION = "studio-realcar-erp-deploy-ready-1.7";
+export const BACKUP_SNAPSHOT_VERSION = "studio-realcar-erp-deploy-ready-1.8";
 
 export type BackupSnapshot = {
   generatedAt: string;
@@ -17,7 +17,9 @@ export type BackupSnapshot = {
  * - exportação manual pela tela /backup (rota /api/backup)
  * - backup automático diário para o Google Drive (rota /api/backup/automatico)
  *
- * O campo "senha" dos usuários NUNCA entra no snapshot.
+ * O campo "senha" dos usuários NUNCA entra no snapshot. Tambem ficam de fora,
+ * de proposito: a chave do aviso no celular (e segredo), os celulares
+ * inscritos nos avisos e o registro bruto do WhatsApp (so log tecnico).
  */
 export async function gerarSnapshotBackup(): Promise<BackupSnapshot> {
   const generatedAt = new Date().toISOString();
@@ -64,6 +66,10 @@ export async function gerarSnapshotBackup(): Promise<BackupSnapshot> {
     procedimentos,
     evolucoes,
     contasFixas,
+    pacotesCliente,
+    evolucoesVersoes,
+    motivosPerdaLead,
+    gastosGoogleAdsDia,
   ] = await Promise.all([
     prisma.cliente.findMany(),
     prisma.origemCliente.findMany(),
@@ -123,6 +129,12 @@ export async function gerarSnapshotBackup(): Promise<BackupSnapshot> {
     prisma.clienteProcedimento.findMany(),
     prisma.clienteEvolucao.findMany(),
     prisma.contaFixa.findMany(),
+    // Pacotes das clientes (quanto pagou, sessoes feitas): dinheiro ja recebido.
+    prisma.pacoteCliente.findMany(),
+    // Historico de cada alteracao das evolucoes clinicas.
+    prisma.clienteEvolucaoVersao.findMany(),
+    prisma.motivoPerdaLead.findMany(),
+    prisma.gastoGoogleAdsDia.findMany(),
   ]);
 
   const data = {
@@ -167,6 +179,10 @@ export async function gerarSnapshotBackup(): Promise<BackupSnapshot> {
     procedimentos,
     evolucoes,
     contasFixas,
+    pacotesCliente,
+    evolucoesVersoes,
+    motivosPerdaLead,
+    gastosGoogleAdsDia,
   };
 
   const totalRegistros = Object.values(data).reduce(
