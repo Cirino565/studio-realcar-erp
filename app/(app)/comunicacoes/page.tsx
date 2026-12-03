@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { decodificarMensagemModelo } from "@/lib/mensagem-modelo.server";
 import { janelaConfirmacao } from "@/lib/janela-confirmacao";
 import { lerProcedimentosExtras, nomesParaMensagem } from "@/lib/procedimentos-extras";
+import { chamadasRecentes } from "@/lib/contato-recente";
 
 import ComunicacoesClient from "./components/ComunicacoesClient";
 import type {
@@ -106,7 +107,6 @@ export default async function ComunicacoesPage({ searchParams }: ComunicacoesPag
   // Confirmacoes: amanha, ou ate o proximo dia de atendimento quando domingo
   // ou feriado ficam no meio (no sabado ja aparecem os de segunda).
   const janela = janelaConfirmacao(hojeISO);
-  const sessentaDiasAtras = new Date(inicioHoje.getTime() - 60 * UM_DIA);
   const tresDiasAtras = new Date(inicioHoje.getTime() - 3 * UM_DIA);
 
   const [
@@ -116,7 +116,6 @@ export default async function ComunicacoesPage({ searchParams }: ComunicacoesPag
     posAtendimentos,
     faltas,
     clientesNascimento,
-    clientesReativacao,
     leadsAbertos,
     registrosHoje,
     historico,
@@ -160,28 +159,6 @@ export default async function ComunicacoesPage({ searchParams }: ComunicacoesPag
     prisma.cliente.findMany({
       where: { nascimento: { not: null }, status: { not: "Inativa" } },
       select: { id: true, nome: true, nascimento: true, telefone: true, whatsapp: true },
-    }),
-    prisma.cliente.findMany({
-      where: {
-        ultimaVisita: { lt: sessentaDiasAtras },
-        status: { not: "Inativa" },
-        agendamentos: {
-          none: {
-            data: { gte: inicioHoje },
-            status: { not: "Cancelado" },
-          },
-        },
-      },
-      select: {
-        id: true,
-        nome: true,
-        telefone: true,
-        whatsapp: true,
-        ultimaVisita: true,
-        procedimento: true,
-      },
-      orderBy: { ultimaVisita: "asc" },
-      take: 30,
     }),
     prisma.lead.findMany({
       where: { etapa: { notIn: ["Convertido", "Perdido"] } },
@@ -320,24 +297,31 @@ export default async function ComunicacoesPage({ searchParams }: ComunicacoesPag
 
   const [anoHoje, mesHoje, diaHoje] = hojeISO.split("-").map(Number);
   void anoHoje;
-  for (const cliente of clientesNascimento) {
-    if (!cliente.nascimento) continue;
-    if (
+  const aniversariantes = clientesNascimento.filter(
+    (cliente) =>
+      cliente.nascimento &&
       cliente.nascimento.getUTCMonth() + 1 === mesHoje &&
-      cliente.nascimento.getUTCDate() === diaHoje
-    ) {
-      adicionarItem({
-        id: `aniversario-${cliente.id}`,
-        prioridade: 20,
-        categoria: "Aniversário",
-        modeloChave: "aniversario",
-        nome: cliente.nome,
-        telefone: cliente.whatsapp || cliente.telefone,
-        clienteId: cliente.id,
-        detalhe: "Cliente aniversariante de hoje.",
-        destinoHref: `/clientes/${cliente.id}`,
-      });
-    }
+      cliente.nascimento.getUTCDate() === diaHoje,
+  );
+  // Trava de 15 dias: quem recebeu retorno ou promocao ha pouco nao entra na
+  // fila do aniversario (evita duas mensagens seguidas para a mesma cliente).
+  const chamadasAniversario = await chamadasRecentes(
+    aniversariantes.map((cliente) => cliente.id),
+    { ignorar: ["Aniversário"] },
+  );
+  for (const cliente of aniversariantes) {
+    if (chamadasAniversario.has(cliente.id)) continue;
+    adicionarItem({
+      id: `aniversario-${cliente.id}`,
+      prioridade: 20,
+      categoria: "Aniversário",
+      modeloChave: "aniversario",
+      nome: cliente.nome,
+      telefone: cliente.whatsapp || cliente.telefone,
+      clienteId: cliente.id,
+      detalhe: "Cliente aniversariante de hoje.",
+      destinoHref: `/clientes/${cliente.id}`,
+    });
   }
 
   for (const item of posAtendimentos) {
@@ -430,22 +414,8 @@ export default async function ComunicacoesPage({ searchParams }: ComunicacoesPag
     });
   }
 
-  for (const cliente of clientesReativacao) {
-    adicionarItem({
-      id: `reativacao-${cliente.id}`,
-      prioridade: 50,
-      categoria: "Reativação",
-      modeloChave: "reativacao_cliente",
-      nome: cliente.nome,
-      telefone: cliente.whatsapp || cliente.telefone,
-      clienteId: cliente.id,
-      detalhe: cliente.ultimaVisita
-        ? `Última visita em ${formatarData(cliente.ultimaVisita)}${cliente.procedimento ? ` · ${cliente.procedimento}` : ""}.`
-        : "Cliente sem visita recente registrada.",
-      destinoHref: `/clientes/${cliente.id}`,
-      variaveis: { procedimento: cliente.procedimento || "" },
-    });
-  }
+  // Clientes sumidas: ficam so na pagina Retornos (lista unica, com "em
+  // espera" e a trava de 15 dias), para nao chamar a mesma cliente duas vezes.
 
   fila.sort((a, b) => a.prioridade - b.prioridade || a.nome.localeCompare(b.nome));
 

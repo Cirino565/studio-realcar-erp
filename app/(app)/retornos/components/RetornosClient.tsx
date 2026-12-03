@@ -42,6 +42,8 @@ type ClientePausado = {
   nome: string;
   situacao: string | null;
   voltaEm: string | null;
+  // Trava de 15 dias: "Recebeu mensagem de aniversário há 5 dias".
+  aviso?: string | null;
 };
 
 type Props = {
@@ -100,6 +102,7 @@ function etiquetaDaSituacao(situacao: string | null) {
 
 function textoEspera(item: ClientePausado) {
   const data = formatarDataCurta(item.voltaEm) || "breve";
+  if (item.aviso) return `${item.aviso} · pode chamar de novo em ${data}`;
   if (item.situacao === "Não quer mais") return "Não quer mais ser chamada";
   if (item.situacao === "Mais tarde") return `Chamar de novo em ${data}`;
   if (item.situacao === "Vai marcar")
@@ -275,9 +278,10 @@ export default function RetornosClient({
             </h1>
 
             <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-400">
-              Clientes que já passaram do intervalo de retorno do procedimento
-              que fizeram e ainda não têm horário marcado. Quem já remarcou não
-              aparece aqui.
+              Clientes que já passaram do prazo de retorno do procedimento (ou
+              estão há mais de 60 dias sem visita) e não têm horário marcado.
+              Quem recebeu qualquer mensagem de chamada nos últimos 15 dias
+              (retorno, aniversário ou promoção) espera antes de entrar de novo.
             </p>
           </div>
 
@@ -494,8 +498,9 @@ export default function RetornosClient({
               {esperaAberta ? (
                 <div className="space-y-2 border-t border-slate-200 p-3 dark:border-white/10">
                   <p className="text-xs text-slate-500">
-                    Quem já recebeu mensagem ou pediu para ser chamada depois.
-                    Elas voltam sozinhas para a lista na data indicada.
+                    Quem já recebeu mensagem (de retorno, aniversário ou
+                    promoção) ou pediu para ser chamada depois. Elas voltam
+                    sozinhas para a lista na data indicada.
                   </p>
                   {esperaVisivel.map((item) => (
                     <div

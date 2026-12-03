@@ -5,7 +5,6 @@ import { decodificarMensagemModelo } from "@/lib/mensagem-modelo.server";
 import { janelaConfirmacao } from "@/lib/janela-confirmacao";
 import {
   buildClientWhatsAppMessage,
-  buildReactivationWhatsAppMessage,
   buildWhatsAppMessage,
   buildWhatsAppUrl,
   procedimentoEhDepilacao,
@@ -32,13 +31,14 @@ import Link from "next/link";
 import CentralDoDiaClient from "@/components/dashboard/CentralDoDiaClient";
 import EvolucoesPendentesClient from "@/components/dashboard/EvolucoesPendentesClient";
 import FilaComercialClient from "@/components/dashboard/FilaComercialClient";
-import ReativacaoClient from "@/components/dashboard/ReativacaoClient";
 import PedirAvaliacaoClient from "@/components/dashboard/PedirAvaliacaoClient";
 import { CATEGORIA_AVALIACAO_GOOGLE } from "@/lib/avaliacao-google";
 import { horaEnvioConfirmacao, modoConfirmacaoAutomatica } from "@/lib/whatsapp-api";
 import { WhatsAppLink } from "@/components/ui/whatsapp-link";
 import { WhatsAppEnviado } from "@/components/ui/whatsapp-enviado";
 import { lerProcedimentosExtras, nomesParaMensagem } from "@/lib/procedimentos-extras";
+import { contarRetornos } from "@/lib/retornos";
+import { chamadasRecentes, textoChamadaRecente } from "@/lib/contato-recente";
 
 const TIMEZONE = "America/Sao_Paulo";
 
@@ -212,7 +212,6 @@ export default async function Home() {
       ? formatarHorario(data)
       : `${dataISOEmSaoPaulo(data).slice(8, 10)}/${dataISOEmSaoPaulo(data).slice(5, 7)} · ${formatarHorario(data)}`;
 
-  const sessentaDiasAtras = new Date(inicioHoje.getTime() - 60 * 24 * 60 * 60 * 1000);
   const inicioMesISO = `${hojeISO.slice(0, 7)}-01`;
   const inicioMes = inicioDiaSaoPaulo(inicioMesISO);
 
@@ -259,7 +258,7 @@ export default async function Home() {
     posAtendimento,
     evolucoesPendentes,
     clientesComNascimento,
-    clientesReativacao,
+    totalRetornos,
     produtosAtivos,
     financeiroPendente,
     leadsAbertos,
@@ -348,45 +347,9 @@ export default async function Home() {
       },
     }),
 
-    prisma.cliente.findMany({
-      where: {
-        ultimaVisita: { lt: sessentaDiasAtras },
-        status: { not: "Inativa" },
-        agendamentos: {
-          none: {
-            data: { gte: inicioHoje },
-            status: { not: "Cancelado" },
-          },
-        },
-        // Quem ja recebeu a mensagem, pediu para ser chamada depois ou nao
-        // quer mais contato fica fora da lista ate a data de volta.
-        AND: [
-          {
-            OR: [
-              { reativacaoSituacao: null },
-              { reativacaoSituacao: { not: "Não quer mais" } },
-            ],
-          },
-          {
-            OR: [
-              { reativacaoVoltaEm: null },
-              { reativacaoVoltaEm: { lte: new Date() } },
-            ],
-          },
-        ],
-      },
-      select: {
-        id: true,
-        nome: true,
-        whatsapp: true,
-        telefone: true,
-        ultimaVisita: true,
-        procedimento: true,
-        reativacaoSituacao: true,
-      },
-      orderBy: { ultimaVisita: "asc" },
-      take: 10,
-    }),
+    // Clientes para chamar de volta: a lista fica so na pagina Retornos;
+    // aqui aparece apenas o numero.
+    contarRetornos(agora),
 
     prisma.produto.findMany({
       where: { status: "Ativo" },
@@ -481,25 +444,6 @@ export default async function Home() {
       telefone: item.cliente.whatsapp || item.cliente.telefone || "",
     }));
 
-  const clientesEmEspera = await prisma.cliente.findMany({
-    where: {
-      status: { not: "Inativa" },
-      OR: [
-        { reativacaoSituacao: "Não quer mais" },
-        { reativacaoVoltaEm: { gt: new Date() } },
-      ],
-    },
-    select: {
-      id: true,
-      nome: true,
-      procedimento: true,
-      reativacaoSituacao: true,
-      reativacaoVoltaEm: true,
-    },
-    orderBy: [{ reativacaoVoltaEm: "asc" }],
-    take: 60,
-  });
-
   const [anoHoje, mesHoje, diaHoje] = hojeISO.split("-").map(Number);
   const aniversariantesHoje = clientesComNascimento
     .filter((cliente) => {
@@ -513,10 +457,11 @@ export default async function Home() {
 
   const nomeClinica = configuracaoClinica?.nome?.trim() || "Studio Realçar";
 
-  // Mensagens do Dashboard ja enviadas (botao fica cinza). Consulta pequena.
-  const enviadasDashboard =
+  // Mensagens do Dashboard ja enviadas (botao fica cinza) e trava de 15 dias
+  // do aniversario (quem recebeu retorno/promocao ha pouco). Consultas pequenas.
+  const [enviadasDashboard, chamadasAniversario] = await Promise.all([
     aniversariantesHoje.length + posAtendimento.length + confirmacoesAmanha.length > 0
-      ? await prisma.comunicacaoRegistro.findMany({
+      ? prisma.comunicacaoRegistro.findMany({
           where: {
             status: "Enviada",
             OR: [
@@ -540,7 +485,12 @@ export default async function Home() {
           },
           select: { categoria: true, clienteId: true, agendamentoId: true },
         })
-      : [];
+      : Promise.resolve([]),
+    chamadasRecentes(
+      aniversariantesHoje.map((cliente) => cliente.id),
+      { ignorar: ["Aniversário"], agora },
+    ),
+  ]);
   const aniversarioEnviado = new Set(
     enviadasDashboard.filter((item) => item.categoria === "Aniversário").map((item) => item.clienteId),
   );
@@ -907,10 +857,10 @@ export default async function Home() {
           tone="rose"
         />
         <CardIndicador
-          titulo="Reativação"
-          valor={clientesReativacao.length}
-          descricao="Sem visita há mais de 60 dias."
-          href="#reativacao"
+          titulo="Retornos"
+          valor={totalRetornos}
+          descricao="Clientes para chamar de volta."
+          href="/retornos"
           icon={RefreshCw}
           tone="cyan"
         />
@@ -1306,6 +1256,11 @@ export default async function Home() {
                       clinicName: nomeClinica,
                     });
 
+                // Trava de 15 dias: recebeu retorno/promocao ha pouco, pula.
+                const chamadaRecente = aniversarioEnviado.has(cliente.id)
+                  ? undefined
+                  : chamadasAniversario.get(cliente.id);
+
                 return (
                   <div key={cliente.id} className="flex items-center justify-between gap-3 rounded-2xl border border-rose-100 bg-rose-50/60 p-3">
                     <div className="min-w-0">
@@ -1313,8 +1268,17 @@ export default async function Home() {
                         {cliente.nome}
                       </Link>
                       <p className="mt-0.5 text-xs font-semibold text-rose-600">Aniversário hoje</p>
+                      {chamadaRecente ? (
+                        <p className="mt-0.5 text-[11px] font-semibold leading-4 text-amber-700">
+                          {textoChamadaRecente(chamadaRecente, agora)}. Melhor não mandar outra agora.
+                        </p>
+                      ) : null}
                     </div>
-                    {mensagemAniversario ? (
+                    {chamadaRecente ? (
+                      <span className="inline-flex min-h-9 shrink-0 items-center rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-xs font-bold text-slate-500">
+                        Pular
+                      </span>
+                    ) : mensagemAniversario ? (
                       <WhatsAppEnviado
                         href={buildWhatsAppUrl(
                           cliente.whatsapp || cliente.telefone,
@@ -1352,56 +1316,34 @@ export default async function Home() {
           </div>
         </div>
 
-        <div id="reativacao" className="premium-card p-4 sm:p-5">
-          <div className="border-b border-slate-200 pb-4">
+        <Link
+          id="reativacao"
+          href="/retornos"
+          className="premium-card group flex flex-col justify-between gap-4 p-4 transition hover:-translate-y-px hover:shadow-md sm:p-5"
+        >
+          <div>
             <div className="flex items-center gap-2">
               <RefreshCw className="size-5 text-cyan-600" />
-              <h2 className="text-lg font-bold text-slate-950">Reativação</h2>
+              <h2 className="text-lg font-bold text-slate-950">Retornos</h2>
             </div>
-            <p className="mt-1 text-sm text-slate-500">Sem visita há mais de 60 dias e sem agenda futura.</p>
+            <p className="mt-1 text-sm text-slate-500">
+              Clientes sumidas e retornos vencidos ficam todos num lugar só, já sem quem recebeu
+              mensagem nos últimos 15 dias.
+            </p>
           </div>
-
-          <ReativacaoClient
-            clientes={clientesReativacao.map((cliente) => {
-              const mensagem = buildReactivationWhatsAppMessage({
-                clientName: cliente.nome,
-                procedure: cliente.procedimento,
-                lastVisit: cliente.ultimaVisita,
-                clinicName: nomeClinica,
-              });
-
-              return {
-                id: cliente.id,
-                nome: cliente.nome,
-                procedimento: cliente.procedimento,
-                ultimaVisita: cliente.ultimaVisita
-                  ? formatarDataCurta(cliente.ultimaVisita)
-                  : null,
-                diasSemVisita: cliente.ultimaVisita
-                  ? Math.floor(
-                      (Date.now() - new Date(cliente.ultimaVisita).getTime()) /
-                        UM_DIA_MS,
-                    )
-                  : null,
-                situacao: cliente.reativacaoSituacao ?? null,
-                mensagem,
-                whatsappUrl: buildWhatsAppUrl(
-                  cliente.whatsapp || cliente.telefone,
-                  mensagem,
-                ),
-              };
-            })}
-            emEspera={clientesEmEspera.map((cliente) => ({
-              id: cliente.id,
-              nome: cliente.nome,
-              procedimento: cliente.procedimento,
-              situacao: cliente.reativacaoSituacao ?? null,
-              voltaEm: cliente.reativacaoVoltaEm
-                ? formatarDataCurta(cliente.reativacaoVoltaEm)
-                : null,
-            }))}
-          />
-        </div>
+          <div className="flex items-end justify-between gap-3">
+            <p>
+              <span className="text-3xl font-bold tracking-tight text-slate-950">{totalRetornos}</span>{" "}
+              <span className="text-sm font-semibold text-slate-500">
+                {totalRetornos === 1 ? "cliente para chamar" : "clientes para chamar"}
+              </span>
+            </p>
+            <span className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-cyan-600 px-3 py-2 text-sm font-bold text-white group-hover:bg-cyan-700">
+              Abrir
+              <ArrowUpRight className="size-4" />
+            </span>
+          </div>
+        </Link>
       </section>
 
       <section id="alertas" className="grid gap-4 xl:grid-cols-[1.15fr_0.85fr]">
@@ -1516,7 +1458,7 @@ export default async function Home() {
               <p><strong className="text-slate-900">{agendaHoje.length}</strong> atendimento(s) ativo(s) hoje.</p>
               <p><strong className="text-slate-900">{confirmacoesAmanha.length}</strong> confirmação(ões) pendente(s) para {rotuloDiaConfirmacao}.</p>
               <p><strong className="text-slate-900">{confirmadosAmanha.length}</strong> cliente(s) confirmado(s) para {rotuloDiaConfirmacao}.</p>
-              <p><strong className="text-slate-900">{clientesReativacao.length}</strong> cliente(s) priorizado(s) para reativação.</p>
+              <p><strong className="text-slate-900">{totalRetornos}</strong> cliente(s) para chamar de volta (Retornos).</p>
               <p><strong className="text-slate-900">{followUpsVencidos.length}</strong> follow-up(s) vencido(s) e <strong className="text-slate-900">{negociacoesParadas.length}</strong> negociação(ões) sem contato há 3+ dias.</p>
             </div>
           </div>
