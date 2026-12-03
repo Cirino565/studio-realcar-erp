@@ -2,7 +2,7 @@
  * Trava unica de mensagens de "chamada" para a mesma cliente.
  *
  * Chamada = mensagem que convida a cliente a voltar (retorno/reativacao,
- * aniversario, promocao). Se ela recebeu uma nos ultimos 15 dias, nenhuma
+ * aniversario, promocao, lembrete de sessoes do pacote). Se ela recebeu uma nos ultimos 15 dias, nenhuma
  * outra lista oferece mandar de novo: aparece "recebeu mensagem ha X dias".
  * Confirmacao, pos-atendimento e avisos de falta NAO contam (sao do dia a dia).
  *
@@ -12,7 +12,7 @@ import { prisma } from "@/lib/prisma";
 
 export const DIAS_ENTRE_CHAMADAS = 15;
 
-export const CATEGORIAS_CHAMADA = ["Reativação", "Aniversário", "Promoção"] as const;
+export const CATEGORIAS_CHAMADA = ["Reativação", "Aniversário", "Promoção", "Pacote"] as const;
 
 const UM_DIA_MS = 24 * 60 * 60 * 1000;
 
@@ -64,6 +64,7 @@ function rotuloCategoria(categoria: string) {
   if (categoria === "Reativação") return "retorno";
   if (categoria === "Aniversário") return "aniversário";
   if (categoria === "Promoção") return "promoção";
+  if (categoria === "Pacote") return "sessões do pacote";
   return categoria.toLowerCase();
 }
 

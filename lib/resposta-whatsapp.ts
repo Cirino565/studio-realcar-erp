@@ -232,56 +232,91 @@ async function pedirRemarcacao(agendamento: AgendamentoResposta) {
  * "Nao quer mais" do Retornos. Devolve null quando o aviso nao e desses botoes.
  */
 async function tratarBotaoAniversario(corpo: string, telefone: string): Promise<string | null> {
-  const codigo = corpo.match(/\b(ANIVERSARIO_AGENDAR|SAIR_LISTA):(\d{1,9})\b/);
-  let pedido: "AGENDAR" | "SAIR" | null = codigo
-    ? codigo[1] === "ANIVERSARIO_AGENDAR"
-      ? "AGENDAR"
-      : "SAIR"
+  const codigo = corpo.match(/\b(ANIVERSARIO_AGENDAR|SAIR_LISTA|PACOTE_AGENDAR|PACOTE_DEPOIS):(\d{1,9})\b/);
+  let pedido: "AGENDAR" | "SAIR" | "DEPOIS" | null = codigo
+    ? codigo[1] === "SAIR_LISTA"
+      ? "SAIR"
+      : codigo[1] === "PACOTE_DEPOIS"
+        ? "DEPOIS"
+        : "AGENDAR"
+    : null;
+  // De qual mensagem veio o toque (muda so o texto do aviso).
+  const origem: "aniversario" | "pacote" | null = codigo
+    ? codigo[1].startsWith("PACOTE")
+      ? "pacote"
+      : "aniversario"
     : null;
   if (!pedido) {
     const conteudo = normalizar(corpo);
     if (/"(text|title|body)"\s*:\s*"quero agendar"/.test(conteudo)) pedido = "AGENDAR";
     else if (/"(text|title|body)"\s*:\s*"nao quero receber"/.test(conteudo)) pedido = "SAIR";
+    else if (/"(text|title|body)"\s*:\s*"agora nao"/.test(conteudo)) pedido = "DEPOIS";
   }
   if (!pedido) return null;
 
   const id = codigo ? Number(codigo[2]) : null;
+  const daMensagem =
+    origem === "pacote"
+      ? "no lembrete das sessões do pacote"
+      : origem === "aniversario"
+        ? "na mensagem de aniversário"
+        : "na mensagem do WhatsApp";
+
+  const nomeTeste = origem === "pacote" ? "lembrete do pacote" : "aniversário";
 
   // Modo teste: o numero de teste nao e uma cliente.
   if (id === 0) {
     if (pedido === "AGENDAR") {
       await enviarPush({
-        titulo: "Teste do aniversário",
+        titulo: `Teste do ${nomeTeste}`,
         corpo: 'O botão "Quero agendar" funcionou. Com clientes de verdade, este aviso traz o nome dela.',
         url: "/",
-        tag: "aniversario-teste",
+        tag: `${origem ?? "botao"}-teste`,
       }).catch(() => undefined);
-      return "teste aniversário: quero agendar (aviso enviado)";
+      return `teste ${nomeTeste}: quero agendar (aviso enviado)`;
     }
-    return "teste aniversário: não quero receber (nada mudou)";
+    return `teste ${nomeTeste}: ${pedido === "DEPOIS" ? "agora não" : "não quero receber"} (nada mudou)`;
   }
 
   const cliente = await acharCliente(id, telefone);
-  if (!cliente) return `aniversário (${pedido === "AGENDAR" ? "quero agendar" : "não quero receber"}): cliente não encontrada`;
+  if (!cliente) {
+    const botao = pedido === "AGENDAR" ? "quero agendar" : pedido === "DEPOIS" ? "agora não" : "não quero receber";
+    return `${origem === "pacote" ? "pacote" : "aniversário"} (${botao}): cliente não encontrada`;
+  }
+
+  if (pedido === "DEPOIS") {
+    // "Agora nao": so anota. O proximo lembrete ja espera 30 dias.
+    await prisma.auditoria.create({
+      data: {
+        modulo: "Clientes",
+        acao: "Cliente pediu para lembrar depois",
+        entidade: "Cliente",
+        entidadeId: String(cliente.id),
+        usuario: "Cliente (WhatsApp)",
+        detalhes: `${cliente.nome} tocou em "Agora não" ${daMensagem}.`,
+      },
+    });
+    return `${origem === "pacote" ? "pacote" : "mensagem"}: agora não (anotado)`;
+  }
 
   if (pedido === "AGENDAR") {
     await prisma.auditoria.create({
       data: {
         modulo: "Clientes",
-        acao: "Cliente quer agendar (aniversário)",
+        acao: origem === "pacote" ? "Cliente quer agendar (sessão do pacote)" : "Cliente quer agendar (aniversário)",
         entidade: "Cliente",
         entidadeId: String(cliente.id),
         usuario: "Cliente (WhatsApp)",
-        detalhes: `${cliente.nome} tocou em "Quero agendar" na mensagem de aniversário.`,
+        detalhes: `${cliente.nome} tocou em "Quero agendar" ${daMensagem}.`,
       },
     });
     await enviarPush({
-      titulo: "Quer agendar (aniversário)",
-      corpo: `${cliente.nome}\nTocou em "Quero agendar" na mensagem de aniversário.\nChame no WhatsApp para marcar o horário.`,
+      titulo: origem === "pacote" ? "Quer agendar (sessão do pacote)" : origem === "aniversario" ? "Quer agendar (aniversário)" : "Quer agendar",
+      corpo: `${cliente.nome}\nTocou em "Quero agendar" ${daMensagem}.\nChame no WhatsApp para marcar o horário.`,
       url: `/clientes/${cliente.id}`,
-      tag: `aniversario-${cliente.id}`,
+      tag: `${origem ?? "agendar"}-${cliente.id}`,
     }).catch(() => undefined);
-    return "aniversário: quer agendar (equipe avisada)";
+    return `${origem === "pacote" ? "pacote" : "aniversário"}: quer agendar (equipe avisada)`;
   }
 
   await prisma.$transaction([
@@ -296,7 +331,7 @@ async function tratarBotaoAniversario(corpo: string, telefone: string): Promise<
         entidade: "Cliente",
         entidadeId: String(cliente.id),
         usuario: "Cliente (WhatsApp)",
-        detalhes: `${cliente.nome} tocou em "Não quero receber". Saiu das mensagens de retorno, aniversário e promoção.`,
+        detalhes: `${cliente.nome} tocou em "Não quero receber". Saiu das mensagens de retorno, aniversário, promoção e lembretes de pacote.`,
       },
     }),
   ]);

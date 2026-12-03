@@ -1,9 +1,11 @@
 import { enviarAniversariosPendentes } from "@/lib/aniversario-automatico";
 import { enviarConfirmacoesPendentes } from "@/lib/confirmacao-automatica";
-import { modoAniversarioAutomatico, modoConfirmacaoAutomatica } from "@/lib/whatsapp-api";
+import { enviarLembretesPacotePendentes } from "@/lib/pacote-lembrete";
+import { modoAniversarioAutomatico, modoConfirmacaoAutomatica, modoLembretePacote } from "@/lib/whatsapp-api";
 
-// Relogio do servidor: a cada 15 minutos ve se ha confirmacao ou aniversario
-// para mandar. Leve: o que estiver desligado nem consulta o banco.
+// Relogio do servidor: a cada 15 minutos ve se ha confirmacao, aniversario ou
+// lembrete de pacote para mandar (nessa ordem: o aniversario do dia ganha do
+// lembrete, por causa da trava de 15 dias). Leve: o que estiver desligado nem consulta o banco.
 const INTERVALO_MS = 15 * 60 * 1000;
 
 declare global {
@@ -18,7 +20,8 @@ export function iniciarAgendadorWhatsapp() {
   async function rodada() {
     const confirmacaoLigada = modoConfirmacaoAutomatica() !== "desligado";
     const aniversarioLigado = modoAniversarioAutomatico() !== "desligado";
-    if (rodando || (!confirmacaoLigada && !aniversarioLigado)) return;
+    const pacoteLigado = modoLembretePacote() !== "desligado";
+    if (rodando || (!confirmacaoLigada && !aniversarioLigado && !pacoteLigado)) return;
     rodando = true;
     try {
       if (confirmacaoLigada) {
@@ -39,6 +42,16 @@ export function iniciarAgendadorWhatsapp() {
           }
         } catch (erro) {
           console.error("[whatsapp] erro na rodada de aniversários", erro);
+        }
+      }
+      if (pacoteLigado) {
+        try {
+          const resultado = await enviarLembretesPacotePendentes();
+          if (resultado.enviados > 0) {
+            console.log(`[whatsapp] lembretes de pacote enviados: ${resultado.enviados} (${resultado.motivo})`);
+          }
+        } catch (erro) {
+          console.error("[whatsapp] erro na rodada de lembretes de pacote", erro);
         }
       }
     } finally {

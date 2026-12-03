@@ -14,6 +14,10 @@ import { procedimentoEhDepilacao } from "@/lib/whatsapp";
 //   WHATSAPP_ANIVERSARIO            "ligado" (clientes) | "teste" (so o numero de teste)
 //   WHATSAPP_TEMPLATE_ANIVERSARIO   nome do modelo aprovado (padrao aniversario_presente)
 //   WHATSAPP_ANIVERSARIO_PRESENTE   texto do presente (padrao: o creme CH-01)
+//
+// Lembrete de sessoes do pacote (modelo de Utilidade):
+//   WHATSAPP_PACOTES                "ligado" (clientes) | "teste" (so o numero de teste)
+//   WHATSAPP_TEMPLATE_PACOTE        nome do modelo aprovado (padrao lembrete_pacote)
 
 const URL_TELNYX = "https://api.telnyx.com/v2/messages/whatsapp";
 
@@ -232,6 +236,98 @@ export async function enviarAniversarioWhatsapp(dados: DadosAniversario) {
     return { ok: true as const, template };
   } catch (erro) {
     console.error("[whatsapp] falha no envio do aniversario", erro);
+    return { ok: false as const, erro: "Sem resposta da Telnyx.", template };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Lembrete de sessoes do pacote (modelo de Utilidade: fala de algo que a
+// cliente ja comprou). Botoes: Quero agendar / Agora nao.
+
+export const TEMPLATE_PACOTE = "lembrete_pacote";
+
+export function modoLembretePacote(): ModoConfirmacao {
+  if (!process.env.TELNYX_API_KEY || !process.env.WHATSAPP_NUMERO_STUDIO) return "desligado";
+  const modo = (process.env.WHATSAPP_PACOTES || "").trim().toLowerCase();
+  if (modo === "ligado") return "ligado";
+  if (modo === "teste" && process.env.WHATSAPP_TELEFONE_TESTE) return "teste";
+  return "desligado";
+}
+
+export function templateDoPacote() {
+  return (process.env.WHATSAPP_TEMPLATE_PACOTE || "").trim() || TEMPLATE_PACOTE;
+}
+
+export type DadosLembretePacote = {
+  /** 0 no modo teste (o numero de teste nao e uma cliente). */
+  clienteId: number;
+  telefone: string;
+  primeiroNome: string;
+  /** "3 sessões" / "1 sessão" */
+  sessoesRestantes: string;
+  /** Nome do pacote, como esta no cadastro. */
+  pacote: string;
+};
+
+export async function enviarLembretePacoteWhatsapp(dados: DadosLembretePacote) {
+  const chave = process.env.TELNYX_API_KEY;
+  const de = telefoneInternacional(process.env.WHATSAPP_NUMERO_STUDIO);
+  const para = telefoneInternacional(dados.telefone);
+  const template = templateDoPacote();
+  if (!chave || !de) return { ok: false as const, erro: "WhatsApp automático não configurado.", template };
+  if (!para) return { ok: false as const, erro: "Telefone da cliente inválido.", template };
+
+  const perfil = (process.env.TELNYX_MESSAGING_PROFILE_ID || "").trim();
+  const corpo = {
+    from: de,
+    to: para,
+    ...(perfil ? { messaging_profile_id: perfil } : {}),
+    whatsapp_message: {
+      type: "template",
+      template: {
+        name: template,
+        language: { policy: "deterministic", code: "pt_BR" },
+        components: [
+          {
+            type: "body",
+            parameters: [
+              { type: "text", text: textoVariavel(dados.primeiroNome) },
+              { type: "text", text: textoVariavel(dados.sessoesRestantes) },
+              { type: "text", text: textoVariavel(dados.pacote) },
+            ],
+          },
+          {
+            type: "button",
+            sub_type: "quick_reply",
+            index: 0,
+            parameters: [{ type: "payload", payload: `PACOTE_AGENDAR:${dados.clienteId}` }],
+          },
+          {
+            type: "button",
+            sub_type: "quick_reply",
+            index: 1,
+            parameters: [{ type: "payload", payload: `PACOTE_DEPOIS:${dados.clienteId}` }],
+          },
+        ],
+      },
+    },
+  };
+
+  try {
+    const resposta = await fetch(URL_TELNYX, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" },
+      body: JSON.stringify(corpo),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!resposta.ok) {
+      const texto = (await resposta.text().catch(() => "")).slice(0, 500);
+      console.error("[whatsapp] lembrete de pacote recusado", resposta.status, texto);
+      return { ok: false as const, erro: `Telnyx respondeu ${resposta.status}.`, template };
+    }
+    return { ok: true as const, template };
+  } catch (erro) {
+    console.error("[whatsapp] falha no envio do lembrete de pacote", erro);
     return { ok: false as const, erro: "Sem resposta da Telnyx.", template };
   }
 }

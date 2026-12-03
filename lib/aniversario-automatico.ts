@@ -26,7 +26,7 @@ export const PREFIXO_REGISTRO_PRESENTE = "Presente de aniversário";
 const LIMITE_POR_RODADA = 30;
 const MAX_ERROS_POR_DIA = 2;
 
-function agoraSaoPaulo(agora: Date) {
+export function agoraSaoPaulo(agora: Date) {
   const partes = new Intl.DateTimeFormat("en-CA", {
     timeZone: FUSO,
     year: "numeric",
@@ -45,7 +45,7 @@ function agoraSaoPaulo(agora: Date) {
   };
 }
 
-function inicioDia(dataISO: string) {
+export function inicioDia(dataISO: string) {
   return new Date(`${dataISO}T00:00:00-03:00`);
 }
 
@@ -61,7 +61,7 @@ export function fazAniversarioHoje(nascimento: Date, hoje: { ano: number; mes: n
   return mes === 2 && dia === 29 && !anoBissexto(hoje.ano) && hoje.mes === 2 && hoje.dia === 28;
 }
 
-function primeiroNome(nome: string) {
+export function primeiroNome(nome: string) {
   const primeiro = nome.trim().split(/\s+/)[0] || "";
   return primeiro ? primeiro.charAt(0).toLocaleUpperCase("pt-BR") + primeiro.slice(1).toLocaleLowerCase("pt-BR") : "";
 }
