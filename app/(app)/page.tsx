@@ -36,6 +36,7 @@ import { CATEGORIA_AVALIACAO_GOOGLE } from "@/lib/avaliacao-google";
 import {
   horaEnvioConfirmacao,
   modoAniversarioAutomatico,
+  modoAvaliacao,
   modoConfirmacaoAutomatica,
 } from "@/lib/whatsapp-api";
 import { WhatsAppLink } from "@/components/ui/whatsapp-link";
@@ -472,6 +473,13 @@ export default async function Home() {
   const envioAutoAtrasado = horaAgoraSP >= horaEnvioAuto + 1;
   const confirmacaoAutomatica = modoConfirmacaoAutomatica() === "ligado";
   const aniversarioAutomatico = modoAniversarioAutomatico() === "ligado";
+  // Pedido de avaliacao automatico: quem foi atendida ontem e ja esta
+  // finalizada recebe sozinha; so volta para a lista se nao saiu ate 1h depois.
+  const avaliacaoAutomatica = modoAvaliacao() === "ligado";
+  const pedirAvaliacaoVisivel =
+    avaliacaoAutomatica && !envioAutoAtrasado
+      ? pedirAvaliacao.filter((item) => !(item.quando === "ontem" && item.finalizado))
+      : pedirAvaliacao;
 
   // Mensagens do Dashboard ja enviadas (botao fica cinza) e trava de 15 dias
   // do aniversario (quem recebeu retorno/promocao ha pouco). Consultas pequenas.
@@ -1150,7 +1158,13 @@ export default async function Home() {
           Clientes com horário ontem (e dias anteriores ainda sem pedido), mesmo antes de finalizar o
           atendimento. Copie a mensagem, mande no WhatsApp e toque em &quot;Já pedi&quot;.
         </p>
-        <PedirAvaliacaoClient itens={pedirAvaliacao} />
+        {avaliacaoAutomatica ? (
+          <p className="-mt-1 mb-3 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+            Automático ligado: quem foi atendida ontem e já está finalizada recebe o pedido sozinha às {horaEnvioAuto}h.
+            Aqui ficam só as outras.
+          </p>
+        ) : null}
+        <PedirAvaliacaoClient itens={pedirAvaliacaoVisivel} />
       </section>
 
       <section className="grid items-start gap-4 xl:grid-cols-3">

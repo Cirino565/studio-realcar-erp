@@ -1,11 +1,17 @@
 import { enviarAniversariosPendentes } from "@/lib/aniversario-automatico";
+import { enviarAvaliacoesPendentes } from "@/lib/avaliacao-automatica";
 import { enviarConfirmacoesPendentes } from "@/lib/confirmacao-automatica";
 import { enviarLembretesPacotePendentes } from "@/lib/pacote-lembrete";
 import { enviarResumoDasConfirmacoes } from "@/lib/resumo-confirmacoes";
-import { modoAniversarioAutomatico, modoConfirmacaoAutomatica, modoLembretePacote } from "@/lib/whatsapp-api";
+import {
+  modoAniversarioAutomatico,
+  modoAvaliacao,
+  modoConfirmacaoAutomatica,
+  modoLembretePacote,
+} from "@/lib/whatsapp-api";
 
 // Relogio do servidor: a cada 15 minutos ve se ha confirmacao, aniversario ou
-// lembrete de pacote para mandar (nessa ordem: o aniversario do dia ganha do
+// lembrete de pacote e pedido de avaliacao para mandar (nessa ordem: o aniversario do dia ganha do
 // lembrete, por causa da trava de 15 dias). Depois das 17h, uma vez por dia,
 // manda o aviso de quem ainda nao confirmou amanha. Leve: o que estiver desligado nem consulta o banco.
 const INTERVALO_MS = 15 * 60 * 1000;
@@ -23,7 +29,8 @@ export function iniciarAgendadorWhatsapp() {
     const confirmacaoLigada = modoConfirmacaoAutomatica() !== "desligado";
     const aniversarioLigado = modoAniversarioAutomatico() !== "desligado";
     const pacoteLigado = modoLembretePacote() !== "desligado";
-    if (rodando || (!confirmacaoLigada && !aniversarioLigado && !pacoteLigado)) return;
+    const avaliacaoLigada = modoAvaliacao() !== "desligado";
+    if (rodando || (!confirmacaoLigada && !aniversarioLigado && !pacoteLigado && !avaliacaoLigada)) return;
     rodando = true;
     try {
       if (confirmacaoLigada) {
@@ -61,6 +68,16 @@ export function iniciarAgendadorWhatsapp() {
           }
         } catch (erro) {
           console.error("[whatsapp] erro na rodada de lembretes de pacote", erro);
+        }
+      }
+      if (avaliacaoLigada) {
+        try {
+          const resultado = await enviarAvaliacoesPendentes();
+          if (resultado.enviados > 0) {
+            console.log(`[whatsapp] pedidos de avaliação enviados: ${resultado.enviados} (${resultado.motivo})`);
+          }
+        } catch (erro) {
+          console.error("[whatsapp] erro na rodada de pedidos de avaliação", erro);
         }
       }
     } finally {

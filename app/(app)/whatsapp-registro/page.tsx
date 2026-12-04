@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import {
   modoAgendamentoConfirmado,
   modoAniversarioAutomatico,
+  modoAvaliacao,
   modoConfirmacaoAutomatica,
   modoLembretePacote,
   modoSaudade,
@@ -22,6 +23,8 @@ const NOMES_TIPO: Record<string, string> = {
   "agendamento-erro": "Agendamento confirmado não saiu",
   "teste-agendamento": "Teste do agendamento confirmado",
   "resumo-confirmacoes": "Aviso das 17h (confirmações)",
+  "avaliacao-erro": "Pedido de avaliação não saiu",
+  "teste-avaliacao": "Teste do pedido de avaliação",
   "teste-enviado": "Teste da confirmação",
   "teste-aniversario": "Teste do aniversário",
   "teste-pacote": "Teste do lembrete do pacote",
@@ -58,6 +61,7 @@ export default async function WhatsappRegistroPage() {
     { nome: "Confirmação da véspera", modo: modoConfirmacaoAutomatica() },
     { nome: "Aniversário com presente", modo: modoAniversarioAutomatico() },
     { nome: "Lembrete das sessões do pacote", modo: modoLembretePacote() },
+    { nome: "Pedido de avaliação no Google", modo: modoAvaliacao() },
     { nome: "Saudade de você (página Retornos)", modo: modoSaudade() },
   ];
 
