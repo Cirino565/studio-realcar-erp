@@ -28,6 +28,9 @@ export const DIAS_SEM_VISITA_PADRAO = 60;
 const JANELA_MINIMA_DIAS = 365;
 /** Mensagens mais antigas que isso nao contam como 1a tentativa. */
 const JANELA_TENTATIVAS_DIAS = 75;
+/** Recebeu 2 mensagens e nao marcou: descansa isto (dias, desde a ultima). */
+export const DIAS_DESCANSO_SEM_RESPOSTA = 90;
+const MAXIMO_TENTATIVAS = 2;
 
 /** Cliente sem procedimento registrado (so a data da ultima visita). */
 export const SEM_PROCEDIMENTO = "Último atendimento";
@@ -241,24 +244,9 @@ async function calcular(agora: Date) {
     itens.push(candidata);
   }
 
-  itens.sort((a, b) => b.procedimentos[0].diasAtraso - a.procedimentos[0].diasAtraso);
-  pausados.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-
-  return { itens, pausados, intervaloPorProcedimento };
-}
-
-/** So o numero de clientes para chamar (cartao do Painel). */
-export async function contarRetornos(agora: Date = new Date()) {
-  const { itens } = await calcular(agora);
-  return itens.length;
-}
-
-/** Lista completa, com a mensagem pronta de cada cliente. */
-export async function listarRetornos(agora: Date = new Date()) {
-  const { itens, pausados, intervaloPorProcedimento } = await calcular(agora);
-
   // Mensagens de retorno ja enviadas neste ciclo (depois do ultimo atendimento
-  // e nos ultimos 75 dias). 1 ou mais = 2a tentativa, com outro texto.
+  // e nos ultimos 75 dias). 1 = proxima e a 2a, com outro texto. 2 sem marcar
+  // = descansa 90 dias desde a ultima (nao insiste) e depois volta do zero.
   const registros = itens.length
     ? await prisma.comunicacaoRegistro.findMany({
         where: {
@@ -271,16 +259,14 @@ export async function listarRetornos(agora: Date = new Date()) {
       })
     : [];
 
-  const lista: ClienteRetorno[] = itens.map(({ cliente, procedimentos }) => {
-    const principal = procedimentos[0];
-    const procedimentoMensagem = principal.nome === SEM_PROCEDIMENTO ? null : principal.nome;
-    const ultimoAtendimento = Math.max(
-      ...procedimentos.map((item) => new Date(item.ultimaVez).getTime()),
+  const tentativasPorCliente = new Map<number, number>();
+  const ativos: Candidata[] = [];
+  for (const candidata of itens) {
+    const { cliente, procedimentos } = candidata;
+    const ultimoAtendimento = Math.max(...procedimentos.map((item) => new Date(item.ultimaVez).getTime()));
+    const enviadasCiclo = registros.filter(
+      (registro) => registro.clienteId === cliente.id && registro.createdAt.getTime() > ultimoAtendimento,
     );
-    const enviadas = registros.filter(
-      (registro) =>
-        registro.clienteId === cliente.id && registro.createdAt.getTime() > ultimoAtendimento,
-    ).length;
     // Tambem conta quem foi marcada como "ja recebeu" ou "vai marcar" neste
     // ciclo (mesmo se a mensagem saiu fora do sistema).
     const marcadaNesteCiclo =
@@ -288,7 +274,51 @@ export async function listarRetornos(agora: Date = new Date()) {
       cliente.reativacaoAtualizadaEm !== null &&
       cliente.reativacaoAtualizadaEm.getTime() > ultimoAtendimento &&
       cliente.reativacaoAtualizadaEm.getTime() > agora.getTime() - JANELA_TENTATIVAS_DIAS * UM_DIA_MS;
-    const tentativas = Math.max(enviadas, marcadaNesteCiclo ? 1 : 0);
+    const tentativas = Math.max(enviadasCiclo.length, marcadaNesteCiclo ? 1 : 0);
+
+    if (tentativas >= MAXIMO_TENTATIVAS) {
+      const ultimaEnviada = Math.max(...enviadasCiclo.map((registro) => registro.createdAt.getTime()));
+      const voltaEm = new Date(ultimaEnviada + DIAS_DESCANSO_SEM_RESPOSTA * UM_DIA_MS);
+      // "Trazer de volta" depois da ultima mensagem libera na hora.
+      const trazidaDeVolta =
+        cliente.reativacaoSituacao === null &&
+        cliente.reativacaoAtualizadaEm !== null &&
+        cliente.reativacaoAtualizadaEm.getTime() > ultimaEnviada;
+      if (voltaEm > agora && !trazidaDeVolta) {
+        pausados.push({
+          clienteId: cliente.id,
+          nome: cliente.nome,
+          situacao: "Sem resposta",
+          voltaEm: voltaEm.toISOString(),
+          aviso: "Recebeu 2 mensagens e não marcou: descansa 3 meses",
+        });
+        continue;
+      }
+    }
+    tentativasPorCliente.set(cliente.id, tentativas);
+    ativos.push(candidata);
+  }
+
+  ativos.sort((a, b) => b.procedimentos[0].diasAtraso - a.procedimentos[0].diasAtraso);
+  pausados.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+
+  return { itens: ativos, pausados, intervaloPorProcedimento, tentativasPorCliente };
+}
+
+/** So o numero de clientes para chamar (cartao do Painel). */
+export async function contarRetornos(agora: Date = new Date()) {
+  const { itens } = await calcular(agora);
+  return itens.length;
+}
+
+/** Lista completa, com a mensagem pronta de cada cliente. */
+export async function listarRetornos(agora: Date = new Date()) {
+  const { itens, pausados, intervaloPorProcedimento, tentativasPorCliente } = await calcular(agora);
+
+  const lista: ClienteRetorno[] = itens.map(({ cliente, procedimentos }) => {
+    const principal = procedimentos[0];
+    const procedimentoMensagem = principal.nome === SEM_PROCEDIMENTO ? null : principal.nome;
+    const tentativas = tentativasPorCliente.get(cliente.id) ?? 0;
 
     const mensagem =
       tentativas >= 1
