@@ -266,10 +266,23 @@ async function tratarBotaoAniversario(corpo: string, telefone: string): Promise<
         ? "na mensagem de aniversário"
         : "na mensagem do WhatsApp";
 
-  const nomeTeste = origem === "pacote" ? "lembrete do pacote" : origem === "retorno" ? "Saudade de você" : "aniversário";
+  const nomeTeste =
+    origem === "pacote"
+      ? "lembrete do pacote"
+      : origem === "retorno"
+        ? "Saudade de você"
+        : origem === "aniversario"
+          ? "aniversário"
+          : "botão do WhatsApp";
 
-  // Modo teste: o numero de teste nao e uma cliente.
-  if (id === 0) {
+  // Modo teste: o numero de teste nao e uma cliente. Vale pelo codigo (0) e
+  // tambem quando a Telnyx devolve so o texto do botao, vindo do celular de
+  // teste (sem o codigo, nao daria para saber que era teste).
+  const doCelularDeTeste =
+    id === null &&
+    finalTelefone(telefone).length === 8 &&
+    finalTelefone(telefone) === finalTelefone(process.env.WHATSAPP_TELEFONE_TESTE);
+  if (id === 0 || doCelularDeTeste) {
     if (pedido === "AGENDAR") {
       await enviarPush({
         titulo: `Teste do ${nomeTeste}`,

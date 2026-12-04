@@ -18,6 +18,7 @@ import {
   Megaphone,
   MessagesSquare,
   Menu,
+  MessageCircle,
   Package,
   PiggyBank,
   Settings,
@@ -145,6 +146,12 @@ const adminMenus = [
     icon: Bot,
     href: "/automacoes",
     permissao: "automacoes.gerenciar",
+  },
+  {
+    nome: "WhatsApp",
+    icon: MessageCircle,
+    href: "/whatsapp-registro",
+    permissao: "configuracoes.gerenciar",
   },
   {
     nome: "Configurações",
