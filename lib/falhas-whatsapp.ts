@@ -2,13 +2,13 @@ import { prisma } from "@/lib/prisma";
 import { inicioDia, agoraSaoPaulo } from "@/lib/aniversario-automatico";
 
 // Mensagens automaticas que NAO sairam hoje (confirmacao, aniversario,
-// lembrete de pacote), para o aviso do Painel do Dono. Some da lista quando a
+// lembrete de pacote, agendamento confirmado), para o aviso do Painel do Dono. Some da lista quando a
 // mensagem acaba saindo numa tentativa seguinte ou quando ja foi enviada a mao.
 // Consultas pequenas: so os registros de erro de hoje.
 
 export type FalhaWhatsapp = {
   chave: string;
-  tipo: "Confirmação" | "Aniversário" | "Lembrete do pacote";
+  tipo: "Confirmação" | "Aniversário" | "Lembrete do pacote" | "Agendamento confirmado";
   nome: string;
   clienteId: number | null;
   erro: string;
@@ -18,12 +18,14 @@ const TIPOS = {
   "confirmacao-erro": "Confirmação",
   "aniversario-erro": "Aniversário",
   "pacote-erro": "Lembrete do pacote",
+  "agendamento-erro": "Agendamento confirmado",
 } as const;
 
 const CATEGORIA_REGISTRO: Record<FalhaWhatsapp["tipo"], string> = {
   "Confirmação": "Confirmação de agendamento",
   "Aniversário": "Aniversário",
   "Lembrete do pacote": "Pacote",
+  "Agendamento confirmado": "Agendamento confirmado",
 };
 
 function finalTelefone(telefone?: string | null) {

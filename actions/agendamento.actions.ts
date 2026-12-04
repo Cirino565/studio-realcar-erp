@@ -2,6 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 
+import { enviarAgendamentoConfirmado } from "@/lib/agendamento-confirmado";
 import { isAdminUser, requirePermission } from "@/lib/auth";
 import { obterAreaPadraoAgendamento } from "@/lib/area-cliente";
 import { prisma } from "@/lib/prisma";
@@ -916,6 +917,7 @@ export async function criarAgendamento(
 
   const serieId = datas.length > 1 ? randomUUID() : null;
   let clienteDoAviso: number | null = null;
+  let primeiroAgendamentoId: number | null = null;
 
   await prisma.$transaction(async (tx) => {
     let clienteId = dados.clienteId;
@@ -1004,6 +1006,16 @@ export async function criarAgendamento(
       })),
     });
 
+    // Primeiro horario criado (para a mensagem "Agendamento confirmado").
+    if (naturezaAtendimento !== "RETORNO" && !dados.preReserva) {
+      const primeiroCriado = await tx.agendamento.findFirst({
+        where: { clienteId: clienteId!, data: datas[0], procedimento: dados.procedimento, naturezaAtendimento },
+        orderBy: { id: "desc" },
+        select: { id: true },
+      });
+      primeiroAgendamentoId = primeiroCriado?.id ?? null;
+    }
+
     // Sinal com valor: lanca no Financeiro (so no primeiro horario, caso o
     // agendamento seja uma serie).
     if (naturezaAtendimento !== "RETORNO" && dados.sinalPago) {
@@ -1075,6 +1087,10 @@ export async function criarAgendamento(
     });
   }
 
+  // "Seu agendamento esta confirmado" no WhatsApp da cliente (so com o sinal
+  // pago; a funcao confere tudo). Nao espera.
+  if (primeiroAgendamentoId) void enviarAgendamentoConfirmado(primeiroAgendamentoId);
+
   revalidatePath("/agenda");
   revalidatePath("/clientes");
   revalidatePath("/financeiro");
@@ -1089,6 +1105,7 @@ export async function atualizarAgendamento({
 }: NovoAgendamento & { id: number }): Promise<ResultadoSalvarAgenda> {
   const usuarioAtual = await requirePermission("agenda.gerenciar");
   let avisoMudanca: Parameters<typeof avisarMudancaAgendamento>[0] | null = null;
+  let mandarAgendamentoConfirmado = false;
 
   const naturezaAtendimento = normalizarNaturezaAtendimento(
     dados.naturezaAtendimento,
@@ -1137,6 +1154,8 @@ export async function atualizarAgendamento({
         data: true,
         status: true,
         profissionalId: true,
+        sinalPago: true,
+        preReserva: true,
         lead: {
           select: {
             id: true,
@@ -1243,6 +1262,16 @@ export async function atualizarAgendamento({
       }
     }
 
+    // Mensagem "Agendamento confirmado": o horario acabou de ficar garantido
+    // (sinal marcado agora, horario mudou com sinal ou pre-reserva confirmada).
+    {
+      const sinalAgora = naturezaAtendimento !== "RETORNO" && Boolean(dados.sinalPago);
+      const mudouHorario = agendamentoAnterior.data.getTime() !== agendamentoAtualizado.data.getTime();
+      const confirmouPreReserva = agendamentoAnterior.preReserva === "PENDENTE" && dados.preReserva === false;
+      mandarAgendamentoConfirmado =
+        sinalAgora && (!agendamentoAnterior.sinalPago || mudouHorario || confirmouPreReserva);
+    }
+
     // Tirou a marca de pre-reserva na edicao: a cliente confirmou.
     if (dados.preReserva === false) {
       await tx.agendamento.updateMany({
@@ -1343,6 +1372,7 @@ export async function atualizarAgendamento({
   revalidatePath("/");
 
   if (avisoMudanca) void avisarMudancaAgendamento(avisoMudanca);
+  if (mandarAgendamentoConfirmado) void enviarAgendamentoConfirmado(id);
 
   return { ok: true };
 }

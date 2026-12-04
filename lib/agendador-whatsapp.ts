@@ -1,11 +1,13 @@
 import { enviarAniversariosPendentes } from "@/lib/aniversario-automatico";
 import { enviarConfirmacoesPendentes } from "@/lib/confirmacao-automatica";
 import { enviarLembretesPacotePendentes } from "@/lib/pacote-lembrete";
+import { enviarResumoDasConfirmacoes } from "@/lib/resumo-confirmacoes";
 import { modoAniversarioAutomatico, modoConfirmacaoAutomatica, modoLembretePacote } from "@/lib/whatsapp-api";
 
 // Relogio do servidor: a cada 15 minutos ve se ha confirmacao, aniversario ou
 // lembrete de pacote para mandar (nessa ordem: o aniversario do dia ganha do
-// lembrete, por causa da trava de 15 dias). Leve: o que estiver desligado nem consulta o banco.
+// lembrete, por causa da trava de 15 dias). Depois das 17h, uma vez por dia,
+// manda o aviso de quem ainda nao confirmou amanha. Leve: o que estiver desligado nem consulta o banco.
 const INTERVALO_MS = 15 * 60 * 1000;
 
 declare global {
@@ -32,6 +34,13 @@ export function iniciarAgendadorWhatsapp() {
           }
         } catch (erro) {
           console.error("[whatsapp] erro na rodada de confirmações", erro);
+        }
+      }
+      if (confirmacaoLigada) {
+        try {
+          await enviarResumoDasConfirmacoes();
+        } catch (erro) {
+          console.error("[whatsapp] erro no aviso das confirmações", erro);
         }
       }
       if (aniversarioLigado) {

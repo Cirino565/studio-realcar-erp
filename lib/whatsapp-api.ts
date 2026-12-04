@@ -23,6 +23,11 @@ import { procedimentoEhDepilacao } from "@/lib/whatsapp";
 //   WHATSAPP_SAUDADE                "ligado" (clientes) | "teste" (so o numero de teste)
 //   WHATSAPP_TEMPLATE_SAUDADE       nome do modelo aprovado (padrao saudade_de_voce)
 //   WHATSAPP_CUSTO_MARKETING        custo estimado por mensagem, em reais (padrao 0,35)
+//
+// "Agendamento confirmado" (modelo de Utilidade), na hora em que o horario
+// fica garantido (sinal pago):
+//   WHATSAPP_AGENDAMENTO            "ligado" (clientes) | "teste" (so o numero de teste)
+//   WHATSAPP_TEMPLATE_AGENDAMENTO   nome do modelo aprovado (padrao agendamento_confirmado)
 
 const URL_TELNYX = "https://api.telnyx.com/v2/messages/whatsapp";
 
@@ -428,6 +433,85 @@ export async function enviarSaudadeWhatsapp(dados: DadosSaudade) {
     return { ok: true as const, template };
   } catch (erro) {
     console.error("[whatsapp] falha no envio da saudade", erro);
+    return { ok: false as const, erro: "Sem resposta da Telnyx.", template };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// "Agendamento confirmado" (modelo de Utilidade): sai quando o horario fica
+// garantido. O botao "Ver localizacao" e fixo no modelo (nao vai aqui).
+
+export const TEMPLATE_AGENDAMENTO = "agendamento_confirmado";
+
+export function modoAgendamentoConfirmado(): ModoConfirmacao {
+  if (!process.env.TELNYX_API_KEY || !process.env.WHATSAPP_NUMERO_STUDIO) return "desligado";
+  const modo = (process.env.WHATSAPP_AGENDAMENTO || "").trim().toLowerCase();
+  if (modo === "ligado") return "ligado";
+  if (modo === "teste" && process.env.WHATSAPP_TELEFONE_TESTE) return "teste";
+  return "desligado";
+}
+
+export function templateDoAgendamento() {
+  return (process.env.WHATSAPP_TEMPLATE_AGENDAMENTO || "").trim() || TEMPLATE_AGENDAMENTO;
+}
+
+export type DadosAgendamentoConfirmado = {
+  telefone: string;
+  primeiroNome: string;
+  data: string; // "sexta-feira, 05/12"
+  horario: string; // "14:00"
+  procedimento: string;
+};
+
+/** Manda o "Seu agendamento esta confirmado" (modelo aprovado pela Meta). */
+export async function enviarAgendamentoConfirmadoWhatsapp(dados: DadosAgendamentoConfirmado) {
+  const chave = process.env.TELNYX_API_KEY;
+  const de = telefoneInternacional(process.env.WHATSAPP_NUMERO_STUDIO);
+  const para = telefoneInternacional(dados.telefone);
+  const template = templateDoAgendamento();
+  if (!chave || !de) return { ok: false as const, erro: "WhatsApp automático não configurado.", template };
+  if (!para) return { ok: false as const, erro: "Telefone da cliente inválido.", template };
+
+  const perfil = (process.env.TELNYX_MESSAGING_PROFILE_ID || "").trim();
+  const corpo = {
+    from: de,
+    to: para,
+    ...(perfil ? { messaging_profile_id: perfil } : {}),
+    whatsapp_message: {
+      type: "template",
+      template: {
+        name: template,
+        language: { policy: "deterministic", code: "pt_BR" },
+        components: [
+          {
+            type: "body",
+            parameters: [
+              { type: "text", text: textoVariavel(dados.primeiroNome) },
+              { type: "text", text: textoVariavel(dados.data) },
+              { type: "text", text: textoVariavel(dados.horario) },
+              { type: "text", text: textoVariavel(dados.procedimento) },
+            ],
+          },
+        ],
+      },
+    },
+  };
+
+  try {
+    const resposta = await fetch(URL_TELNYX, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" },
+      body: JSON.stringify(corpo),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!resposta.ok) {
+      const texto = (await resposta.text().catch(() => "")).slice(0, 500);
+      console.error("[whatsapp] agendamento confirmado recusado", resposta.status, texto);
+      return { ok: false as const, erro: `Telnyx respondeu ${resposta.status}.`, template };
+    }
+    return { ok: true as const, template };
+  } catch (erro) {
+    console.error("[whatsapp] falha no envio do agendamento confirmado", erro);
     return { ok: false as const, erro: "Sem resposta da Telnyx.", template };
   }
 }

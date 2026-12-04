@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
+import { enviarAgendamentoConfirmado } from "@/lib/agendamento-confirmado";
 import { requirePermission } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { PRE_RESERVA_CONFIRMADA, PRE_RESERVA_PENDENTE } from "@/lib/pre-reserva";
@@ -35,5 +36,7 @@ export async function confirmarPreReserva(agendamentoId: number) {
 
   revalidatePath("/agenda");
   revalidatePath("/");
+  // Com o sinal pago, a cliente recebe "Seu agendamento esta confirmado".
+  if (atualizado.count > 0) void enviarAgendamentoConfirmado(id);
   return { ok: true as const };
 }

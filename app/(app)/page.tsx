@@ -906,7 +906,8 @@ export default async function Home() {
         />
       </section>
 
-      <section className="grid gap-4 xl:grid-cols-[1.2fr_0.8fr]">
+      <section className="grid items-start gap-4 xl:grid-cols-[1.2fr_0.8fr]">
+        <div className="space-y-4">
         <div className="premium-card overflow-hidden">
           <div className="flex items-center justify-between border-b border-slate-200 p-4 sm:p-5">
             <div>
@@ -992,6 +993,55 @@ export default async function Home() {
           </div>
         </div>
 
+        <div id="confirmados-amanha" className="premium-card p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <BadgeCheck className="size-5 shrink-0 text-emerald-600" />
+              <h2 className="truncate text-base font-bold text-slate-950">Confirmados de {rotuloDiaConfirmacao}</h2>
+              <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700">
+                {clientesConfirmadosAmanha.length}
+              </span>
+            </div>
+            <Link
+              href={`/agenda?data=${dataAgendaAmanha}`}
+              className="shrink-0 text-xs font-bold text-violet-700"
+            >
+              Ver {janela.pulouDias ? "agenda" : "amanhã"}
+            </Link>
+          </div>
+
+          {clientesConfirmadosAmanha.length > 0 ? (
+            <ul className="mt-3 divide-y divide-slate-100 rounded-2xl border border-emerald-100">
+              {clientesConfirmadosAmanha.map((item) => (
+                <li key={item.id} className="flex items-center gap-3 px-3 py-2">
+                  <span className="shrink-0 rounded-lg bg-violet-50 px-2 py-1 text-xs font-extrabold tabular-nums text-violet-700">
+                    {item.horario}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-slate-900">{item.cliente}</span>
+                    <span className="block truncate text-xs text-slate-500">
+                      {item.procedimento}
+                      {item.profissional ? ` · ${item.profissional}` : ""}
+                    </span>
+                  </span>
+                  <WhatsAppLink
+                    href={item.whatsappUrl}
+                    className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                  >
+                    <MessageCircle className="size-4" />
+                    <span className="sr-only">WhatsApp</span>
+                  </WhatsAppLink>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2 text-xs text-slate-500">
+              Ninguém confirmou ainda. Quem tocar em &quot;Confirmo&quot; no WhatsApp aparece aqui.
+            </p>
+          )}
+        </div>
+        </div>
+
         <div className="space-y-4">
           <div id="evolucoes-pendentes" className="premium-card p-4 sm:p-5">
             <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-4">
@@ -1052,79 +1102,6 @@ export default async function Home() {
             </div>
           </div>
 
-          <div id="confirmados-amanha" className="premium-card p-4 sm:p-5">
-            <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <BadgeCheck className="size-5 text-emerald-600" />
-                  <h2 className="text-lg font-bold text-slate-950">Confirmados de {rotuloDiaConfirmacao}</h2>
-                </div>
-                <p className="mt-1 text-sm text-slate-500">
-                  Clientes que já confirmaram presença.
-                </p>
-              </div>
-              <Link
-                href={`/agenda?data=${dataAgendaAmanha}`}
-                className="shrink-0 text-xs font-bold text-violet-700"
-              >
-                Ver {janela.pulouDias ? "agenda" : "amanhã"}
-              </Link>
-            </div>
-
-            <div className="mt-4 space-y-2.5">
-              {clientesConfirmadosAmanha.length > 0 ? (
-                clientesConfirmadosAmanha.map((item) => (
-                  <div
-                    key={item.id}
-                    className="rounded-2xl border border-emerald-100 bg-white p-3 shadow-sm"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="truncate font-semibold text-slate-900">
-                          {item.cliente}
-                        </p>
-                        <p className="mt-0.5 truncate text-sm text-slate-500">
-                          {item.procedimento}
-                        </p>
-                        <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-semibold text-slate-600">
-                          <span className="rounded-lg bg-violet-50 px-2 py-1 text-violet-700">
-                            {item.horario}
-                          </span>
-                          {item.profissional ? (
-                            <span className="rounded-lg bg-slate-100 px-2 py-1">
-                              {item.profissional}
-                            </span>
-                          ) : null}
-                        </div>
-                      </div>
-
-                      <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-emerald-700">
-                        Confirmado
-                      </span>
-                    </div>
-
-                    <WhatsAppLink
-                      href={item.whatsappUrl}
-                      className="mt-3 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-emerald-700"
-                    >
-                      <MessageCircle className="size-4" />
-                      WhatsApp
-                    </WhatsAppLink>
-                  </div>
-                ))
-              ) : (
-                <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-5 text-center">
-                  <BadgeCheck className="mx-auto size-6 text-slate-400" />
-                  <p className="mt-2 text-sm font-semibold text-slate-800">
-                    Nenhum cliente confirmado para {rotuloDiaConfirmacao}.
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    As confirmações aparecerão aqui assim que forem registradas.
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
         </div>
       </section>
 
@@ -1176,7 +1153,7 @@ export default async function Home() {
         <PedirAvaliacaoClient itens={pedirAvaliacao} />
       </section>
 
-      <section className="grid gap-4 xl:grid-cols-3">
+      <section className="grid items-start gap-4 xl:grid-cols-3">
         <div id="pos-atendimento" className="premium-card p-4 sm:p-5">
           <div className="border-b border-slate-200 pb-4">
             <div className="flex items-center gap-2">
@@ -1365,7 +1342,7 @@ export default async function Home() {
         <Link
           id="reativacao"
           href="/retornos"
-          className="premium-card group flex flex-col justify-between gap-4 p-4 transition hover:-translate-y-px hover:shadow-md sm:p-5"
+          className="premium-card group flex flex-col gap-4 p-4 transition hover:-translate-y-px hover:shadow-md sm:p-5"
         >
           <div>
             <div className="flex items-center gap-2">
@@ -1392,7 +1369,7 @@ export default async function Home() {
         </Link>
       </section>
 
-      <section id="alertas" className="grid gap-4 xl:grid-cols-[1.15fr_0.85fr]">
+      <section id="alertas" className="grid items-start gap-4 xl:grid-cols-[1.15fr_0.85fr]">
         <div className="premium-card p-4 sm:p-5">
           <div className="border-b border-slate-200 pb-4">
             <h2 className="text-lg font-bold text-slate-950">Alertas operacionais</h2>

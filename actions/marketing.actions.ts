@@ -1,5 +1,6 @@
 "use server";
 
+import { enviarAgendamentoConfirmado } from "@/lib/agendamento-confirmado";
 import { buscarDisponibilidadeAgenda } from "@/actions/agendamento.actions";
 import { requirePermission } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -996,6 +997,8 @@ export async function agendarAvaliacaoLead(dados: AgendarAvaliacaoLeadInput) {
     usuarioEmail: usuarioAgenda.email,
     usuarioNome: usuarioAgenda.nome,
   });
+  // "Seu agendamento esta confirmado" (so com o sinal pago; uma vez por horario).
+  void enviarAgendamentoConfirmado(resultado.agendamentoId);
 
   return resultado;
 }
