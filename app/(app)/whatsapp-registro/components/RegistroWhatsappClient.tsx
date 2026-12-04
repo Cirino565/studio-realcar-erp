@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Bell, CheckCircle2, MessageCircle, Smartphone } from "lucide-react";
 
-import { testarAvisoTodosAparelhos } from "@/actions/whatsapp-registro.actions";
+import { enviarTesteAniversarioAgora, testarAvisoTodosAparelhos } from "@/actions/whatsapp-registro.actions";
 
 type Props = {
   ligados: Array<{ nome: string; modo: "ligado" | "teste" | "desligado" }>;
@@ -30,6 +30,22 @@ const CORES_MODO = {
 export default function RegistroWhatsappClient({ ligados, aparelhos, eventos }: Props) {
   const [testando, setTestando] = useState(false);
   const [resultado, setResultado] = useState<string | null>(null);
+
+  const [enviandoAniv, setEnviandoAniv] = useState(false);
+  const [resultadoAniv, setResultadoAniv] = useState<string | null>(null);
+
+  async function testarAniversario() {
+    setEnviandoAniv(true);
+    setResultadoAniv(null);
+    try {
+      const resposta = await enviarTesteAniversarioAgora();
+      setResultadoAniv(resposta.mensagem);
+    } catch {
+      setResultadoAniv("Não foi possível mandar o teste agora.");
+    } finally {
+      setEnviandoAniv(false);
+    }
+  }
 
   async function testar() {
     setTestando(true);
@@ -62,6 +78,20 @@ export default function RegistroWhatsappClient({ ligados, aparelhos, eventos }: 
             </span>
           ))}
         </div>
+        <button
+          type="button"
+          onClick={testarAniversario}
+          disabled={enviandoAniv}
+          className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60"
+        >
+          <MessageCircle className="size-4" />
+          {enviandoAniv ? "Enviando..." : "Mandar teste do aniversário agora"}
+        </button>
+        {resultadoAniv ? (
+          <p className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">
+            {resultadoAniv}
+          </p>
+        ) : null}
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:rounded-3xl sm:p-6">
