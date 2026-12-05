@@ -17,6 +17,7 @@ import {
   UserRound,
   UsersRound,
   X,
+  Sparkles,
 } from "lucide-react";
 import type { AppointmentDetails } from "./AppointmentDetailsModal";
 import { feriadoDoDia, rotuloTipoFeriado } from "@/lib/feriados";
@@ -1847,6 +1848,12 @@ export default function AgendaCalendar({
                                     Pré
                                   </span>
                                 ) : null}
+                                {appointment.primeiraVez ? (
+                                  <span className="inline-flex items-center gap-1 rounded bg-fuchsia-600 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-white shadow-sm" title="Primeira vez no studio">
+                                    <Sparkles size={11} />
+                                    1ª vez
+                                  </span>
+                                ) : null}
                                 {appointment.naturezaAtendimento === "RETORNO" ? (
                                   <span className="inline-flex items-center gap-1 rounded bg-cyan-600 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-white shadow-sm">
                                     <CalendarClock size={11} />
@@ -2266,6 +2273,15 @@ export default function AgendaCalendar({
                                     title="Pré-reserva: ainda não confirmou"
                                   >
                                     Pré
+                                  </span>
+                                ) : null}
+                                {appointment.primeiraVez ? (
+                                  <span
+                                    className="inline-flex items-center gap-1 rounded-md bg-fuchsia-600 px-1.5 py-1 text-[10px] font-black uppercase tracking-wide text-white shadow-sm"
+                                    title="Primeira vez no studio"
+                                  >
+                                    <Sparkles size={11} />
+                                    1ª vez
                                   </span>
                                 ) : null}
                                 {appointment.naturezaAtendimento === "RETORNO" ? (

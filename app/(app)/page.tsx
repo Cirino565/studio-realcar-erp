@@ -1,4 +1,5 @@
 import { canAccess, requirePagePermission } from "@/lib/auth";
+import { marcarPrimeiraVez } from "@/lib/primeira-vez";
 import { formatarMoeda } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import { decodificarMensagemModelo } from "@/lib/mensagem-modelo.server";
@@ -428,6 +429,8 @@ export default async function Home() {
   const envioAutoAtrasado = horaAgoraSP >= horaEnvioAuto + 1;
   const confirmacaoAutomatica = modoConfirmacaoAutomatica() === "ligado";
   const aniversarioAutomatico = modoAniversarioAutomatico() === "ligado";
+  // Etiqueta "1a vez" na agenda de hoje.
+  const primeiraVezHoje = await marcarPrimeiraVez(agendaHoje);
   // Pedido de avaliacao automatico: quem foi atendida ontem e ja esta
   // finalizada recebe sozinha; so volta para a lista se nao saiu ate 1h depois.
   const avaliacaoAutomatica = modoAvaliacao() === "ligado";
@@ -722,6 +725,11 @@ export default async function Home() {
                       <span className={`rounded-full px-2 py-1 text-[10px] font-bold uppercase tracking-wide ${statusClasses(agendamento.status)}`}>
                         {agendamento.status}
                       </span>
+                      {primeiraVezHoje.has(agendamento.id) ? (
+                        <span className="rounded-full bg-fuchsia-600 px-2 py-1 text-[10px] font-black uppercase tracking-wide text-white">
+                          1ª vez
+                        </span>
+                      ) : null}
                     </div>
                     <p className="mt-1 truncate text-sm text-slate-600">
                       {formatarProcedimentoAgendamento(agendamento)}

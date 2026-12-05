@@ -1,4 +1,5 @@
 import { canAccess, isAdminUser, requirePagePermission } from "@/lib/auth";
+import { marcarPrimeiraVez } from "@/lib/primeira-vez";
 import { obterAreaPadraoAgendamento } from "@/lib/area-cliente";
 import { isGoogleDriveConfigured } from "@/lib/google-drive";
 import { prisma } from "@/lib/prisma";
@@ -381,12 +382,16 @@ export default async function AgendaPage({ searchParams }: AgendaPageProps) {
     }),
   ]);
 
+  // Etiqueta "1a vez" para quem nunca foi atendida antes.
+  const primeiraVez = await marcarPrimeiraVez(agendamentos);
+
   return (
     <div className="w-full max-w-full overflow-x-hidden pb-0">
       <AgendaClient
         clientes={clientes}
         agendamentos={agendamentos.map((agendamento) => ({
           ...agendamento,
+          primeiraVez: primeiraVez.has(agendamento.id),
           naturezaAtendimento: normalizarNaturezaAtendimento(
             agendamento.naturezaAtendimento,
           ),

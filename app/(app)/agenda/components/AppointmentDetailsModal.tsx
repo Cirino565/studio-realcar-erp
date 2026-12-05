@@ -21,6 +21,7 @@ import {
   Trash2,
   UserRound,
   X,
+  Sparkles,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -83,6 +84,8 @@ export type ClienteAtendimentoDetalhes = {
 
 export type AppointmentDetails = {
   id: number;
+  /** Cliente nunca atendida antes deste horario. */
+  primeiraVez?: boolean;
   clienteId: number;
   profissionalId: number | null;
   procedimento: string;
@@ -452,6 +455,11 @@ export default function AppointmentDetailsModal({
                   <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${statusClass(currentAppointment.status)}`}>
                     {currentAppointment.status}
                   </span>
+                  {currentAppointment.primeiraVez ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-fuchsia-600 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-white">
+                      <Sparkles size={11} /> 1ª vez
+                    </span>
+                  ) : null}
                   {currentAppointment.naturezaAtendimento === "RETORNO" ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-cyan-50 px-2 py-0.5 text-[10px] font-bold text-cyan-700">
                       <CalendarClock size={11} /> Retorno sem custo
