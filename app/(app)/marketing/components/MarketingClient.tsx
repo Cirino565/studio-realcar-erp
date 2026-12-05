@@ -1668,7 +1668,7 @@ export default function MarketingClient({
                 onChamouWhatsappChange={alterarChamouWhatsapp}
                 onMessage={setMensagemModal}
                 onDetails={setDetalhesModal}
-                onSchedule={setAgendamentoModal}
+                onEdit={editarLead}
                 onConvert={converterLead}
                 isPending={isPending}
                 podeGerenciarMarketing={podeGerenciarMarketing}
@@ -1793,7 +1793,7 @@ function PipelineColumn({
   onChamouWhatsappChange,
   onMessage,
   onDetails,
-  onSchedule,
+  onEdit,
   onConvert,
   isPending,
   podeGerenciarMarketing,
@@ -1809,7 +1809,7 @@ function PipelineColumn({
   onChamouWhatsappChange: (id: number, valor: "Chamou" | "Não chamou" | "A verificar") => void;
   onMessage: (lead: MarketingLead) => void;
   onDetails: (lead: MarketingLead) => void;
-  onSchedule: (lead: MarketingLead) => void;
+  onEdit: (lead: MarketingLead) => void;
   onConvert: (id: number) => void;
   isPending: boolean;
   podeGerenciarMarketing: boolean;
@@ -1984,7 +1984,7 @@ function PipelineColumn({
             onChamouWhatsappChange={onChamouWhatsappChange}
             onMessage={onMessage}
             onDetails={onDetails}
-            onSchedule={onSchedule}
+            onEdit={onEdit}
             onConvert={onConvert}
             isPending={isPending}
             podeGerenciarMarketing={podeGerenciarMarketing}
@@ -2090,11 +2090,10 @@ function LeadCard({
   onChamouWhatsappChange,
   onMessage,
   onDetails,
-  onSchedule,
+  onEdit,
   onConvert,
   isPending,
   podeGerenciarMarketing,
-  podeGerenciarAgenda,
 }: {
   lead: MarketingLead;
   currentEtapa: LeadEtapa;
@@ -2102,7 +2101,7 @@ function LeadCard({
   onChamouWhatsappChange: (id: number, valor: "Chamou" | "Não chamou" | "A verificar") => void;
   onMessage: (lead: MarketingLead) => void;
   onDetails: (lead: MarketingLead) => void;
-  onSchedule: (lead: MarketingLead) => void;
+  onEdit: (lead: MarketingLead) => void;
   onConvert: (id: number) => void;
   isPending: boolean;
   podeGerenciarMarketing: boolean;
@@ -2122,7 +2121,7 @@ function LeadCard({
   // os botoes do dia a dia). Etapa, "Chamou no WhatsApp" ja respondido e
   // Converter ficam em "Mais", para a coluna nao ficar gigante.
   return (
-    <article className="rounded-2xl border border-white/[0.10] bg-[#20283b]/88 p-3 shadow-sm shadow-black/10">
+    <article className="rounded-2xl border border-white/[0.10] bg-[#20283b]/88 p-2.5 shadow-sm shadow-black/10">
       <button type="button" onClick={() => onDetails(lead)} className="w-full text-left">
         <div className="flex items-start gap-2.5">
           <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-fuchsia-500 text-xs font-bold text-white">{getInitials(lead.nome)}</div>
@@ -2231,12 +2230,12 @@ function LeadCard({
       </div>
 
       {podeGerenciarMarketing ? (
-        <div className="mt-2.5 grid gap-2">
+        <div className="mt-2 grid gap-1.5">
           {/* "A verificar" pede acao: fica a vista. Ja respondido vai para "Mais". */}
           {precisaVerificar ? (
-            <label className="grid gap-1">
-              <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                Chamou no WhatsApp?
+            <label className="flex items-center gap-2">
+              <span className="shrink-0 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                Chamou?
               </span>
               <select
                 value={lead.chamouWhatsapp}
@@ -2247,7 +2246,7 @@ function LeadCard({
                   )
                 }
                 disabled={isPending}
-                className={`h-10 w-full rounded-2xl border pl-3 pr-2 text-xs font-medium outline-none focus:border-violet-400/40 ${
+                className={`h-8 w-full rounded-xl border pl-2 pr-1 text-xs font-medium outline-none focus:border-violet-400/40 ${
                   lead.chamouWhatsapp === "Chamou"
                     ? "border-emerald-300/20 bg-emerald-400/10 text-emerald-100"
                     : lead.chamouWhatsapp === "Não chamou"
@@ -2263,15 +2262,14 @@ function LeadCard({
           ) : null}
 
           <div className="flex gap-1.5">
-            <button type="button" onClick={() => onMessage(lead)} className="h-9 flex-1 rounded-xl border border-emerald-300/15 bg-emerald-400/10 px-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-400/15">WhatsApp</button>
-            {podeGerenciarAgenda && isLeadAberto(lead) ? (
-              <button type="button" onClick={() => onSchedule(lead)} className="h-9 flex-1 rounded-xl border border-cyan-300/15 bg-cyan-400/10 px-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-400/15">{lead.agendamento ? "Reagendar" : "Agendar"}</button>
-            ) : null}
+            <button type="button" onClick={() => onMessage(lead)} className="h-8 flex-1 rounded-xl border border-emerald-300/15 bg-emerald-400/10 px-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-400/15">WhatsApp</button>
+            {/* Agendar fica nos detalhes: antes de agendar sempre e preciso editar os dados. */}
+            <button type="button" onClick={() => onEdit(lead)} className="h-8 flex-1 rounded-xl border border-cyan-300/15 bg-cyan-400/10 px-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-400/15">Editar</button>
             <button
               type="button"
               onClick={() => setMaisAberto((atual) => !atual)}
               aria-expanded={maisAberto}
-              className="h-9 shrink-0 rounded-xl border border-white/[0.10] bg-white/[0.06] px-3 text-xs font-semibold text-slate-200 hover:bg-white/[0.10]"
+              className="h-8 shrink-0 rounded-xl border border-white/[0.10] bg-white/[0.06] px-3 text-xs font-semibold text-slate-200 hover:bg-white/[0.10]"
             >
               {maisAberto ? "Menos" : "Mais"}
             </button>

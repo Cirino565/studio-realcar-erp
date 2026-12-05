@@ -5,6 +5,7 @@ import {
   leadTeveCliquePago,
   movimentoEhDeCliquePago,
 } from "@/lib/atribuicao-campanha";
+import { encerrarLeadsSemContato } from "@/lib/leads-sem-contato";
 import { calcularVinculosClique } from "@/lib/vinculo-clique";
 import {
   entradaEhSinal,
@@ -16,6 +17,9 @@ import MarketingClient from "./components/MarketingClient";
 
 export default async function MarketingPage() {
   const usuario = await requirePagePermission("marketing.visualizar");
+
+  // Leads "Novo" sem telefone ha 2 dias vao sozinhos para Perdido.
+  await encerrarLeadsSemContato().catch((erro) => console.error("[funil] encerrar leads sem contato", erro));
 
   // Quem teve clique pago de verdade (codigo do clique ou origem Google Ads).
   // So essas pessoas entram nos numeros da campanha paga.
