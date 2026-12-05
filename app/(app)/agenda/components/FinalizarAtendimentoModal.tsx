@@ -41,6 +41,7 @@ import {
 } from "@/lib/vendas.types";
 
 import { ClienteFotoUploadForm } from "@/app/(app)/clientes/components/ClienteFotoUploadForm";
+import { apagarRascunhos, chaveRascunho, guardarRascunho, lerRascunho } from "@/lib/rascunho-evolucao";
 import type { AppointmentDetails } from "./AppointmentDetailsModal";
 import { ProximoHorarioOpcoes, type TipoProximoHorario } from "./ProximoHorarioEscolha";
 import { lerProcedimentosExtras, somaValorExtras } from "@/lib/procedimentos-extras";
@@ -213,6 +214,8 @@ export default function FinalizarAtendimentoModal({
     number | null
   >(null);
   const [evolucao, setEvolucao] = useState("");
+  // Texto da evolucao recuperado do rascunho guardado neste celular.
+  const [evolucaoRecuperada, setEvolucaoRecuperada] = useState(false);
   const [valorServico, setValorServico] = useState(0);
   const [custoServico, setCustoServico] = useState(0);
   const [procedimentosExtras, setProcedimentosExtras] = useState<
@@ -320,7 +323,7 @@ export default function FinalizarAtendimentoModal({
           valor: extra.valor,
           custo: Number(servicoExtra?.custoPadrao || 0),
           duracao: Math.max(15, extra.duracao),
-          evolucao: "",
+          evolucao: lerRascunho(chaveRascunho(appointment.id, `extra:${extra.nome}`)),
         };
       }),
     );
@@ -332,7 +335,11 @@ export default function FinalizarAtendimentoModal({
     setPermitirEstoqueNegativo(false);
     setFormaPagamentoConfigId(formaPadrao?.id || null);
     setStatusPagamento("Pago");
-    setEvolucao("");
+    // Volta o texto que ficou guardado neste celular (pagina recarregou,
+    // erro ao salvar ou janela fechada sem querer).
+    const rascunho = lerRascunho(chaveRascunho(appointment.id));
+    setEvolucao(rascunho);
+    setEvolucaoRecuperada(Boolean(rascunho));
     setConfirmando(false);
     setFinalizado(false);
     setError(null);
@@ -678,6 +685,7 @@ export default function FinalizarAtendimentoModal({
           dataAtendimento: resultado.dataAtendimento,
         });
 
+        apagarRascunhos(currentAppointment.id);
         setFinalizado(true);
         setConfirmando(false);
       } catch (error) {
@@ -971,10 +979,16 @@ export default function FinalizarAtendimentoModal({
                       <ClipboardCheck size={16} className="text-violet-600" />
                       <span className="text-xs font-bold text-slate-900">Evolução da cliente, opcional agora</span>
                     </div>
+                    {evolucaoRecuperada ? (
+                      <p className="mb-2 rounded-lg bg-violet-50 px-2 py-1 text-[11px] font-semibold text-violet-800">
+                        Recuperamos o texto que você já tinha escrito aqui. Confira antes de finalizar.
+                      </p>
+                    ) : null}
                     <textarea
                       value={evolucao}
                       onChange={(event) => {
                         setEvolucao(event.target.value);
+                        guardarRascunho(chaveRascunho(currentAppointment.id), event.target.value);
                         setError(null);
                       }}
                       placeholder="Descreva agora ou deixe em branco para registrar depois."
@@ -1390,11 +1404,17 @@ export default function FinalizarAtendimentoModal({
                             <textarea
                               rows={2}
                               value={extra.evolucao}
-                              onChange={(event) =>
+                              onChange={(event) => {
                                 alterarProcedimentoExtra(extra.chave, {
                                   evolucao: event.target.value,
-                                })
-                              }
+                                });
+                                if (extra.nome.trim()) {
+                                  guardarRascunho(
+                                    chaveRascunho(currentAppointment.id, `extra:${extra.nome.trim()}`),
+                                    event.target.value,
+                                  );
+                                }
+                              }}
                               placeholder="Se deixar em branco, fica na fila de evoluções pendentes."
                               className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-emerald-400"
                             />

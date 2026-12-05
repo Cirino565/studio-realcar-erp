@@ -7,6 +7,7 @@ import Link from "next/link";
 import { Activity, AlertCircle, CheckCircle2, ImageIcon, X } from "lucide-react";
 
 import { registrarEvolucaoPendente } from "@/actions/agendamento.actions";
+import { apagarRascunhos, chaveRascunho, guardarRascunho, lerRascunho } from "@/lib/rascunho-evolucao";
 
 export type EvolucaoPendenteItem = {
   id: number;
@@ -65,10 +66,15 @@ export default function RegistrarEvolucaoPendenteModal({
     setMounted(true);
   }, []);
 
+  const [recuperado, setRecuperado] = useState(false);
+
   useEffect(() => {
-    setDescricao("");
+    // Volta o texto que ficou guardado neste celular, se houver.
+    const rascunho = open && item ? lerRascunho(chaveRascunho(item.id)) : "";
+    setDescricao(rascunho);
+    setRecuperado(Boolean(rascunho));
     setErro(null);
-  }, [open, item?.id]);
+  }, [open, item?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     // Janela reaberta ou outro atendimento: comeca do zero.
@@ -126,6 +132,7 @@ export default function RegistrarEvolucaoPendenteModal({
           agendamentoId: itemAtual.id,
           descricao: texto,
         });
+        apagarRascunhos(itemAtual.id);
         const outro = resultado.proximaDoAtendimento;
         const todos = [...salvos, itemAtual.id];
         if (outro) {
@@ -292,11 +299,17 @@ export default function RegistrarEvolucaoPendenteModal({
               <span className="mb-2 block text-xs font-bold text-slate-900">
                 Evolução clínica
               </span>
+              {recuperado ? (
+                <span className="mb-2 block rounded-lg bg-violet-50 px-2 py-1 text-[11px] font-semibold text-violet-800">
+                  Recuperamos o texto que você já tinha escrito aqui. Confira e salve.
+                </span>
+              ) : null}
               <textarea
                 autoFocus
                 value={descricao}
                 onChange={(event) => {
                   setDescricao(event.target.value);
+                  guardarRascunho(chaveRascunho(item.id), event.target.value);
                   setErro(null);
                 }}
                 placeholder="Descreva a resposta da cliente, o procedimento realizado, produtos utilizados, intercorrências e orientações fornecidas."
