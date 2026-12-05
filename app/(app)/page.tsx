@@ -682,8 +682,10 @@ export default async function Home() {
         />
       </section>
 
-      <section className="grid items-start gap-4 xl:grid-cols-[1.2fr_0.8fr]">
-        <div className="space-y-4">
+      {/* min-w-0: sem ele, nome/procedimento comprido estica a coluna e a
+          tela passa da largura do celular. */}
+      <section className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[1.2fr_0.8fr]">
+        <div className="min-w-0 space-y-4">
         <div className="premium-card overflow-hidden">
           <div className="flex items-center justify-between border-b border-slate-200 p-4 sm:p-5">
             <div>
@@ -823,7 +825,7 @@ export default async function Home() {
         </div>
         </div>
 
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <div id="evolucoes-pendentes" className="premium-card p-4 sm:p-5">
             <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-4">
               <div>
