@@ -16,7 +16,6 @@ import {
   Bell,
   CalendarClock,
   CalendarDays,
-  ClipboardList,
   Gift,
   MessageCircle,
   PackageSearch,
@@ -30,7 +29,6 @@ import Link from "next/link";
 
 import CentralDoDiaClient from "@/components/dashboard/CentralDoDiaClient";
 import EvolucoesPendentesClient from "@/components/dashboard/EvolucoesPendentesClient";
-import FilaComercialClient from "@/components/dashboard/FilaComercialClient";
 import PedirAvaliacaoClient from "@/components/dashboard/PedirAvaliacaoClient";
 import { CATEGORIA_AVALIACAO_GOOGLE } from "@/lib/avaliacao-google";
 import {
@@ -225,14 +223,6 @@ export default async function Home() {
   const inicioProximoMes = inicioDiaSaoPaulo(proximoMesBase.toISOString().slice(0, 10));
 
   const UM_DIA_MS = 24 * 60 * 60 * 1000;
-  const limiteNegociacaoParada = new Date(inicioHoje.getTime() - 3 * UM_DIA_MS);
-  // Antes eram 8 dias, e o aviso de "sem confirmação" aparecia assim que o
-  // agendamento era criado - bem antes de fazer sentido, já que o lembrete
-  // de confirmação só é enviado na véspera. Agora só entra na fila a partir
-  // de amanhã (a partir de quando o lembrete da véspera já foi mandado) e
-  // continua aparecendo no dia do atendimento, caso ainda não tenha
-  // confirmado.
-  const limiteAvaliacoesProximas = new Date(inicioHoje.getTime() + 1 * UM_DIA_MS);
 
   // Pedir avaliacao no Google: atendidas de ontem para tras (ate 7 dias, para
   // nao perder quem foi atendida no sabado), com telefone e que ainda nao
@@ -266,8 +256,6 @@ export default async function Home() {
     totalRetornos,
     produtosAtivos,
     financeiroPendente,
-    leadsAbertos,
-    totalLeadsAbertos,
     lancamentosMes,
     totalClientes,
     modeloAniversario,
@@ -378,39 +366,6 @@ export default async function Home() {
       },
       orderBy: { data: "asc" },
       take: 20,
-    }),
-
-    prisma.lead.findMany({
-      where: {
-        etapa: { notIn: ["Convertido", "Perdido"] },
-      },
-      select: {
-        id: true,
-        nome: true,
-        telefone: true,
-        origem: true,
-        interesse: true,
-        etapa: true,
-        valorPrevisto: true,
-        ultimoContatoEm: true,
-        proximoContatoEm: true,
-        clienteId: true,
-        createdAt: true,
-        updatedAt: true,
-        agendamento: {
-          select: {
-            id: true,
-            data: true,
-            status: true,
-            procedimento: true,
-          },
-        },
-      },
-      orderBy: [{ updatedAt: "asc" }, { createdAt: "asc" }],
-    }),
-
-    prisma.lead.count({
-      where: { etapa: { notIn: ["Convertido", "Perdido"] } },
     }),
 
     prisma.lancamento.findMany({
@@ -550,188 +505,6 @@ export default async function Home() {
 
   const saldoMes = entradasMes - saidasMes;
 
-  const followUpsVencidos = leadsAbertos
-    .filter(
-      (lead) =>
-        ["Novo", "Aguardando resposta"].includes(lead.etapa) &&
-        lead.proximoContatoEm &&
-        lead.proximoContatoEm < inicioHoje,
-    )
-    .sort((a, b) =>
-      (a.proximoContatoEm?.getTime() || 0) - (b.proximoContatoEm?.getTime() || 0),
-    );
-
-  const followUpsHoje = leadsAbertos
-    .filter(
-      (lead) =>
-        ["Novo", "Aguardando resposta"].includes(lead.etapa) &&
-        lead.proximoContatoEm &&
-        lead.proximoContatoEm >= inicioHoje &&
-        lead.proximoContatoEm < inicioAmanha,
-    )
-    .sort((a, b) =>
-      (a.proximoContatoEm?.getTime() || 0) - (b.proximoContatoEm?.getTime() || 0),
-    );
-
-  const avaliacoesSemConfirmacao = leadsAbertos
-    .filter(
-      (lead) =>
-        lead.etapa === "Agendado" &&
-        lead.agendamento &&
-        lead.agendamento.status === "Agendado" &&
-        lead.agendamento.data >= inicioHoje &&
-        lead.agendamento.data < limiteAvaliacoesProximas,
-    )
-    .sort(
-      (a, b) =>
-        (a.agendamento?.data.getTime() || Number.MAX_SAFE_INTEGER) -
-        (b.agendamento?.data.getTime() || Number.MAX_SAFE_INTEGER),
-    );
-
-  const negociacoesParadas = leadsAbertos
-    .filter((lead) => {
-      if (lead.etapa !== "Aguardando resposta") return false;
-
-      // Se ja existe um follow-up programado, o CRM deve respeitar a data
-      // combinada. O lead so e tratado como "parado" quando ficou sem
-      // proxima acao definida.
-      if (lead.proximoContatoEm) return false;
-
-      const referencia = lead.ultimoContatoEm || lead.updatedAt;
-      return referencia < limiteNegociacaoParada;
-    })
-    .sort((a, b) => {
-      const referenciaA = (a.ultimoContatoEm || a.updatedAt).getTime();
-      const referenciaB = (b.ultimoContatoEm || b.updatedAt).getTime();
-      return referenciaA - referenciaB;
-    });
-
-  const semProximaAcao = leadsAbertos
-    .filter((lead) => {
-      if (!["Novo", "Aguardando resposta"].includes(lead.etapa)) {
-        return false;
-      }
-
-      if (lead.proximoContatoEm) return false;
-
-      // Negociacoes antigas ja entram na categoria especifica acima.
-      // Aqui ficam os novos leads e aguardando resposta recentes que
-      // ainda nao receberam uma proxima data de acompanhamento.
-      if (lead.etapa === "Aguardando resposta") {
-        const referencia = lead.ultimoContatoEm || lead.updatedAt;
-        if (referencia < limiteNegociacaoParada) return false;
-      }
-
-      return true;
-    })
-    .sort((a, b) => {
-      if (a.etapa === "Novo" && b.etapa !== "Novo") return -1;
-      if (a.etapa !== "Novo" && b.etapa === "Novo") return 1;
-      return a.createdAt.getTime() - b.createdAt.getTime();
-    });
-
-  type CategoriaFilaComercial =
-    | "Follow-up vencido"
-    | "Contato de hoje"
-    | "Agendamento sem confirmação"
-    | "Aguardando resposta parada"
-    | "Sem próxima ação";
-
-  type LeadFilaBase = (typeof leadsAbertos)[number];
-
-  const filaComercial: Array<{
-    id: number;
-    nome: string;
-    etapa: string;
-    interesse: string | null;
-    valorPrevisto: number;
-    categoria: CategoriaFilaComercial;
-    detalhe: string;
-    whatsappUrl: string;
-    agendamentoId: number | null;
-    agendaUrl: string | null;
-    podeConfirmarAgendamento: boolean;
-  }> = [];
-
-  const idsNaFila = new Set<number>();
-
-  function adicionarNaFila(
-    lead: LeadFilaBase,
-    categoria: CategoriaFilaComercial,
-    detalhe: string,
-    opcoes?: { podeConfirmarAgendamento?: boolean },
-  ) {
-    if (idsNaFila.has(lead.id)) return;
-    idsNaFila.add(lead.id);
-
-    const primeiroNome = lead.nome.split(" ")[0];
-    const mensagem =
-      categoria === "Aguardando resposta parada"
-        ? `Olá, ${primeiroNome}! Tudo bem? Aqui é do Studio Realçar. Passando para retomar nossa conversa${lead.interesse ? ` sobre ${lead.interesse}` : ""}. Ficou alguma dúvida em que possamos ajudar?`
-        : `Olá, ${primeiroNome}! Tudo bem? Aqui é do Studio Realçar. Passando para dar continuidade ao nosso contato${lead.interesse ? ` sobre ${lead.interesse}` : ""}. Posso te ajudar por aqui?`;
-
-    filaComercial.push({
-      id: lead.id,
-      nome: lead.nome,
-      etapa: lead.etapa,
-      interesse: lead.interesse,
-      valorPrevisto: lead.valorPrevisto,
-      categoria,
-      detalhe,
-      whatsappUrl: buildWhatsAppUrl(lead.telefone, mensagem),
-      agendamentoId: lead.agendamento?.id || null,
-      agendaUrl: lead.agendamento
-        ? `/agenda?data=${dataISOEmSaoPaulo(lead.agendamento.data)}`
-        : null,
-      podeConfirmarAgendamento: Boolean(opcoes?.podeConfirmarAgendamento),
-    });
-  }
-
-  followUpsVencidos.slice(0, 8).forEach((lead) => {
-    const dias = Math.max(1, Math.floor((inicioHoje.getTime() - lead.proximoContatoEm!.getTime()) / UM_DIA_MS));
-    adicionarNaFila(
-      lead,
-      "Follow-up vencido",
-      `Contato atrasado há ${dias} dia${dias === 1 ? "" : "s"}.`,
-    );
-  });
-
-  followUpsHoje.slice(0, 8).forEach((lead) => {
-    adicionarNaFila(lead, "Contato de hoje", "Follow-up programado para hoje.");
-  });
-
-  avaliacoesSemConfirmacao.slice(0, 8).forEach((lead) => {
-    if (!lead.agendamento) return;
-    adicionarNaFila(
-      lead,
-      "Agendamento sem confirmação",
-      `Agendamento em ${formatarDataCurta(lead.agendamento.data)} às ${formatarHorario(lead.agendamento.data)} ainda está como Agendado.`,
-      { podeConfirmarAgendamento: true },
-    );
-  });
-
-  negociacoesParadas.slice(0, 8).forEach((lead) => {
-    const referencia = lead.ultimoContatoEm || lead.updatedAt;
-    const dias = Math.max(3, Math.floor((inicioHoje.getTime() - referencia.getTime()) / UM_DIA_MS));
-    adicionarNaFila(
-      lead,
-      "Aguardando resposta parada",
-      `Sem contato comercial registrado há ${dias} dias.`,
-    );
-  });
-
-  semProximaAcao.slice(0, 8).forEach((lead) => {
-    adicionarNaFila(
-      lead,
-      "Sem próxima ação",
-      lead.etapa === "Novo"
-        ? "Lead novo ainda sem próximo contato programado."
-        : "Aguardando resposta sem próximo contato programado.",
-    );
-  });
-
-  const filaComercialLimitada = filaComercial.slice(0, 14);
-
   const confirmacoes = confirmacoesAmanha.map((agendamento) => ({
     id: agendamento.id,
     clienteId: agendamento.cliente.id,
@@ -831,7 +604,7 @@ export default async function Home() {
         </div>
       </section>
 
-      <section className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-10">
+      <section className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-9">
         <CardIndicador
           titulo="Atendimentos hoje"
           valor={agendaHoje.length}
@@ -903,14 +676,6 @@ export default async function Home() {
           href="#alertas"
           icon={WalletCards}
           tone="amber"
-        />
-        <CardIndicador
-          titulo="Follow-ups vencidos"
-          valor={followUpsVencidos.length}
-          descricao={`${followUpsHoje.length} contato(s) programado(s) para hoje.`}
-          href="#fila-comercial"
-          icon={ClipboardList}
-          tone="blue"
         />
       </section>
 
@@ -1110,42 +875,6 @@ export default async function Home() {
             </div>
           </div>
 
-        </div>
-      </section>
-
-      <section id="fila-comercial" className="premium-card p-4 sm:p-5">
-        <div className="flex flex-col gap-3 border-b border-slate-200 pb-4 lg:flex-row lg:items-start lg:justify-between">
-          <div>
-            <div className="flex items-center gap-2">
-              <ClipboardList className="size-5 text-blue-600" />
-              <h2 className="text-lg font-bold text-slate-950">Fila comercial inteligente</h2>
-            </div>
-            <p className="mt-1 text-sm text-slate-500">
-              Mostra somente o que exige uma ação comercial real agora, respeitando os próximos contatos programados no CRM.
-            </p>
-          </div>
-          <Link
-            href="/marketing"
-            className="inline-flex min-h-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:border-violet-200 hover:text-violet-700"
-          >
-            Abrir CRM completo
-          </Link>
-        </div>
-
-        <div className="mt-4">
-          <FilaComercialClient
-            itens={filaComercialLimitada}
-            resumo={{
-              atrasados: followUpsVencidos.length,
-              hoje: followUpsHoje.length,
-              confirmacoes: avaliacoesSemConfirmacao.length,
-              negociacoes: negociacoesParadas.length,
-              semProximaAcao: semProximaAcao.length,
-              totalAbertos: totalLeadsAbertos,
-            }}
-            podeGerenciarMarketing={podeGerenciarMarketing}
-            podeGerenciarAgenda={podeGerenciarAgenda}
-          />
         </div>
       </section>
 
@@ -1428,38 +1157,6 @@ export default async function Home() {
             </div>
           </div>
 
-          <div className="mt-3 rounded-2xl border border-blue-100 bg-blue-50/60 p-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <ClipboardList className="size-4 text-blue-600" />
-                <p className="font-bold text-slate-900">Resumo do CRM</p>
-              </div>
-              <Link href="#fila-comercial" className="text-xs font-bold text-blue-700">Ver fila do dia</Link>
-            </div>
-
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
-              <div className="rounded-xl border border-blue-100 bg-white/80 p-3">
-                <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Em aberto</p>
-                <p className="mt-1 text-xl font-bold text-slate-950">{totalLeadsAbertos}</p>
-              </div>
-              <div className="rounded-xl border border-rose-100 bg-white/80 p-3">
-                <p className="text-[10px] font-bold uppercase tracking-wide text-rose-500">Atrasados</p>
-                <p className="mt-1 text-xl font-bold text-rose-700">{followUpsVencidos.length}</p>
-              </div>
-              <div className="rounded-xl border border-amber-100 bg-white/80 p-3">
-                <p className="text-[10px] font-bold uppercase tracking-wide text-amber-500">Hoje</p>
-                <p className="mt-1 text-xl font-bold text-amber-700">{followUpsHoje.length}</p>
-              </div>
-              <div className="rounded-xl border border-violet-100 bg-white/80 p-3">
-                <p className="text-[10px] font-bold uppercase tracking-wide text-violet-500">Avaliações</p>
-                <p className="mt-1 text-xl font-bold text-violet-700">{avaliacoesSemConfirmacao.length}</p>
-              </div>
-              <div className="rounded-xl border border-cyan-100 bg-white/80 p-3">
-                <p className="text-[10px] font-bold uppercase tracking-wide text-cyan-600">Paradas</p>
-                <p className="mt-1 text-xl font-bold text-cyan-700">{negociacoesParadas.length}</p>
-              </div>
-            </div>
-          </div>
         </div>
 
         <div className="premium-card p-4 sm:p-5">
@@ -1496,7 +1193,6 @@ export default async function Home() {
               <p><strong className="text-slate-900">{confirmacoesAmanha.length}</strong> confirmação(ões) pendente(s) para {rotuloDiaConfirmacao}.</p>
               <p><strong className="text-slate-900">{confirmadosAmanha.length}</strong> cliente(s) confirmado(s) para {rotuloDiaConfirmacao}.</p>
               <p><strong className="text-slate-900">{totalRetornos}</strong> cliente(s) para chamar de volta (Retornos).</p>
-              <p><strong className="text-slate-900">{followUpsVencidos.length}</strong> follow-up(s) vencido(s) e <strong className="text-slate-900">{negociacoesParadas.length}</strong> negociação(ões) sem contato há 3+ dias.</p>
             </div>
           </div>
 
