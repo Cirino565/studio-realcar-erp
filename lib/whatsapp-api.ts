@@ -27,7 +27,11 @@ import { procedimentoEhDepilacao } from "@/lib/whatsapp";
 // "Agendamento confirmado" (modelo de Utilidade), na hora em que o horario
 // fica garantido (sinal pago):
 //   WHATSAPP_AGENDAMENTO            "ligado" (clientes) | "teste" (so o numero de teste)
-//   WHATSAPP_TEMPLATE_AGENDAMENTO   nome do modelo aprovado (padrao agendamento_confirmado)
+//   WHATSAPP_TEMPLATE_AGENDAMENTO   nome do modelo aprovado (padrao agendamento_confirmado).
+//                                   Se o nome tiver "foto" (agendamento_confirmado_foto),
+//                                   vai junto a foto do predio no cabecalho.
+//   WHATSAPP_URL_PUBLICA            endereco do CRM (ex.: https://crm.seudominio.com.br);
+//                                   sem ela, usa o endereco do Railway.
 //
 // Pedido de avaliacao no Google (modelo de Utilidade), no dia seguinte:
 //   WHATSAPP_AVALIACAO              "ligado" (clientes) | "teste" (so o numero de teste)
@@ -459,6 +463,16 @@ export function templateDoAgendamento() {
   return (process.env.WHATSAPP_TEMPLATE_AGENDAMENTO || "").trim() || TEMPLATE_AGENDAMENTO;
 }
 
+/** Foto do predio (public/whatsapp) para o cabecalho do modelo "com foto". */
+export const CAMINHO_FOTO_PREDIO = "/whatsapp/edificio-metropolitan.jpg";
+
+export function enderecoPublicoDoCrm() {
+  const configurado = (process.env.WHATSAPP_URL_PUBLICA || "").trim().replace(/\/+$/, "");
+  if (configurado) return configurado.startsWith("http") ? configurado : `https://${configurado}`;
+  const railway = (process.env.RAILWAY_PUBLIC_DOMAIN || "").trim();
+  return railway ? `https://${railway}` : null;
+}
+
 export type DadosAgendamentoConfirmado = {
   telefone: string;
   primeiroNome: string;
@@ -475,6 +489,11 @@ export async function enviarAgendamentoConfirmadoWhatsapp(dados: DadosAgendament
   const template = templateDoAgendamento();
   if (!chave || !de) return { ok: false as const, erro: "WhatsApp automático não configurado.", template };
   if (!para) return { ok: false as const, erro: "Telefone da cliente inválido.", template };
+  const comFoto = template.toLowerCase().includes("foto");
+  const base = enderecoPublicoDoCrm();
+  if (comFoto && !base) {
+    return { ok: false as const, erro: "Falta WHATSAPP_URL_PUBLICA no Railway (endereço do CRM, para a foto).", template };
+  }
 
   const perfil = (process.env.TELNYX_MESSAGING_PROFILE_ID || "").trim();
   const corpo = {
@@ -487,6 +506,9 @@ export async function enviarAgendamentoConfirmadoWhatsapp(dados: DadosAgendament
         name: template,
         language: { policy: "deterministic", code: "pt_BR" },
         components: [
+          ...(comFoto
+            ? [{ type: "header", parameters: [{ type: "image", image: { link: `${base}${CAMINHO_FOTO_PREDIO}` } }] }]
+            : []),
           {
             type: "body",
             parameters: [
