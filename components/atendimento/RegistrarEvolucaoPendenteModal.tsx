@@ -44,12 +44,18 @@ function formatarDataHora(value: string) {
 
 export default function RegistrarEvolucaoPendenteModal({
   open,
-  item,
+  item: itemRecebido,
   temProxima = false,
   modo = "pendente",
-  onClose,
+  onClose: fecharRecebido,
   onSaved,
 }: Props) {
+  // Dois procedimentos no mesmo atendimento: depois de salvar o 1o, pergunta
+  // se ja quer fazer a evolucao do outro (sem fechar a janela).
+  const [outroDoAtendimento, setOutroDoAtendimento] = useState<EvolucaoPendenteItem | null>(null);
+  const [perguntaOutro, setPerguntaOutro] = useState<{ salvo: string; outro: EvolucaoPendenteItem } | null>(null);
+  const [salvos, setSalvos] = useState<number[]>([]);
+  const item = outroDoAtendimento ?? itemRecebido;
   const [descricao, setDescricao] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
@@ -63,6 +69,26 @@ export default function RegistrarEvolucaoPendenteModal({
     setDescricao("");
     setErro(null);
   }, [open, item?.id]);
+
+  useEffect(() => {
+    // Janela reaberta ou outro atendimento: comeca do zero.
+    setOutroDoAtendimento(null);
+    setPerguntaOutro(null);
+    setSalvos([]);
+  }, [open, itemRecebido?.id]);
+
+  /** Fim da sequencia: avisa a tela de cada evolucao salva. */
+  function concluirSequencia(ids: number[]) {
+    setOutroDoAtendimento(null);
+    setPerguntaOutro(null);
+    setSalvos([]);
+    for (const id of ids) onSaved(id);
+  }
+
+  function onClose() {
+    if (salvos.length > 0) concluirSequencia(salvos);
+    else fecharRecebido();
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -96,11 +122,18 @@ export default function RegistrarEvolucaoPendenteModal({
 
     startTransition(async () => {
       try {
-        await registrarEvolucaoPendente({
+        const resultado = await registrarEvolucaoPendente({
           agendamentoId: itemAtual.id,
           descricao: texto,
         });
-        onSaved(itemAtual.id);
+        const outro = resultado.proximaDoAtendimento;
+        const todos = [...salvos, itemAtual.id];
+        if (outro) {
+          setSalvos(todos);
+          setPerguntaOutro({ salvo: itemAtual.procedimento, outro });
+        } else {
+          concluirSequencia(todos);
+        }
       } catch (error) {
         setErro(
           error instanceof Error
@@ -167,6 +200,40 @@ export default function RegistrarEvolucaoPendenteModal({
           </div>
         </header>
 
+        {perguntaOutro ? (
+          <main className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-5">
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
+              <p className="flex items-center gap-2 font-bold">
+                <CheckCircle2 size={17} /> Evolução de {perguntaOutro.salvo} salva.
+              </p>
+              <p className="mt-3 text-slate-800">
+                {perguntaOutro.outro.cliente} também fez{" "}
+                <strong>{perguntaOutro.outro.procedimento}</strong> neste atendimento. Quer fazer a evolução agora?
+              </p>
+            </div>
+            <div className="mt-4 grid gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setOutroDoAtendimento(perguntaOutro.outro);
+                  setPerguntaOutro(null);
+                }}
+                className="inline-flex h-11 items-center justify-center rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white hover:bg-emerald-700"
+              >
+                Fazer agora
+              </button>
+              <button
+                type="button"
+                onClick={() => concluirSequencia(salvos)}
+                className="inline-flex h-11 items-center justify-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-700 hover:bg-slate-50"
+              >
+                Mais tarde
+              </button>
+            </div>
+            <p className="mt-3 text-xs text-slate-500">Se deixar para depois, ela continua em Evoluções pendentes.</p>
+          </main>
+        ) : (
+        <>
         <main className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
           <div className="space-y-4">
             {erro ? (
@@ -266,6 +333,8 @@ export default function RegistrarEvolucaoPendenteModal({
                 : "Salvar evolução"}
           </button>
         </footer>
+        </>
+        )}
       </div>
     </div>,
     document.body,

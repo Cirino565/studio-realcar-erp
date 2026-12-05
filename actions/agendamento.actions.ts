@@ -2586,6 +2586,32 @@ export async function registrarEvolucaoPendente(
   revalidatePath("/");
   revalidatePath(`/clientes/${agendamento.clienteId}`);
 
+  // Outro procedimento da mesma cliente no mesmo dia com evolucao pendente
+  // (ex.: dois procedimentos no mesmo atendimento): a tela pergunta se ja
+  // quer fazer agora.
+  const diaSP = (data: Date) => data.toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  const inicioDoDia = new Date(`${diaSP(agendamento.data)}T00:00:00-03:00`);
+  const outro = await prisma.agendamento.findFirst({
+    where: {
+      clienteId: agendamento.clienteId,
+      id: { not: agendamento.id },
+      status: "Atendido",
+      evolucaoStatus: "PENDENTE",
+      evolucao: null,
+      data: { gte: inicioDoDia, lt: new Date(inicioDoDia.getTime() + 24 * 60 * 60 * 1000) },
+    },
+    orderBy: { data: "asc" },
+    select: {
+      id: true,
+      clienteId: true,
+      procedimento: true,
+      data: true,
+      evolucaoPendenteDesde: true,
+      updatedAt: true,
+      profissional: { select: { nome: true } },
+    },
+  });
+
   return {
     ok: true,
     agendamentoId: agendamento.id,
@@ -2593,6 +2619,17 @@ export async function registrarEvolucaoPendente(
     evolucaoStatus: "CONCLUIDA" as const,
     evolucaoRegistradaEm: dataRegistro.toISOString(),
     evolucaoRegistradaPor: profissional,
+    proximaDoAtendimento: outro
+      ? {
+          id: outro.id,
+          clienteId: outro.clienteId,
+          cliente: agendamento.cliente.nome,
+          procedimento: outro.procedimento,
+          profissional: outro.profissional?.nome || null,
+          data: outro.data.toISOString(),
+          pendenteDesde: (outro.evolucaoPendenteDesde || outro.updatedAt || outro.data).toISOString(),
+        }
+      : null,
   };
 }
 
