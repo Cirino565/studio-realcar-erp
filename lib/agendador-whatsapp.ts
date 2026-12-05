@@ -3,11 +3,13 @@ import { enviarAvaliacoesPendentes } from "@/lib/avaliacao-automatica";
 import { enviarConfirmacoesPendentes } from "@/lib/confirmacao-automatica";
 import { enviarLembretesPacotePendentes } from "@/lib/pacote-lembrete";
 import { enviarResumoDasConfirmacoes } from "@/lib/resumo-confirmacoes";
+import { enviarSaudadesPendentes } from "@/lib/saudade-automatica";
 import {
   modoAniversarioAutomatico,
   modoAvaliacao,
   modoConfirmacaoAutomatica,
   modoLembretePacote,
+  modoSaudade,
 } from "@/lib/whatsapp-api";
 
 // Relogio do servidor: a cada 15 minutos ve se ha confirmacao, aniversario ou
@@ -30,7 +32,8 @@ export function iniciarAgendadorWhatsapp() {
     const aniversarioLigado = modoAniversarioAutomatico() !== "desligado";
     const pacoteLigado = modoLembretePacote() !== "desligado";
     const avaliacaoLigada = modoAvaliacao() !== "desligado";
-    if (rodando || (!confirmacaoLigada && !aniversarioLigado && !pacoteLigado && !avaliacaoLigada)) return;
+    const saudadeLigada = modoSaudade() !== "desligado";
+    if (rodando || (!confirmacaoLigada && !aniversarioLigado && !pacoteLigado && !avaliacaoLigada && !saudadeLigada)) return;
     rodando = true;
     try {
       if (confirmacaoLigada) {
@@ -78,6 +81,18 @@ export function iniciarAgendadorWhatsapp() {
           }
         } catch (erro) {
           console.error("[whatsapp] erro na rodada de pedidos de avaliação", erro);
+        }
+      }
+      // Por ultimo: o Saudade respeita a trava de 15 dias, entao quem recebeu
+      // aniversario ou lembrete do pacote nesta rodada ja fica de fora.
+      if (saudadeLigada) {
+        try {
+          const resultado = await enviarSaudadesPendentes();
+          if (resultado.enviados > 0) {
+            console.log(`[whatsapp] Saudade de você enviados: ${resultado.enviados} (${resultado.motivo})`);
+          }
+        } catch (erro) {
+          console.error("[whatsapp] erro na rodada do Saudade de você", erro);
         }
       }
     } finally {

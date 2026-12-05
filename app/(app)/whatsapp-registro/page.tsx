@@ -25,6 +25,7 @@ const NOMES_TIPO: Record<string, string> = {
   "resumo-confirmacoes": "Aviso das 17h (confirmações)",
   "avaliacao-erro": "Pedido de avaliação não saiu",
   "teste-avaliacao": "Teste do pedido de avaliação",
+  "saudade-erro": "Saudade de você não saiu",
   "teste-enviado": "Teste da confirmação",
   "teste-aniversario": "Teste do aniversário",
   "teste-pacote": "Teste do lembrete do pacote",
@@ -62,7 +63,7 @@ export default async function WhatsappRegistroPage() {
     { nome: "Aniversário com presente", modo: modoAniversarioAutomatico() },
     { nome: "Lembrete das sessões do pacote", modo: modoLembretePacote() },
     { nome: "Pedido de avaliação no Google", modo: modoAvaliacao() },
-    { nome: "Saudade de você (página Retornos)", modo: modoSaudade() },
+    { nome: "Saudade de você (lista de Retornos)", modo: modoSaudade() },
   ];
 
   return (

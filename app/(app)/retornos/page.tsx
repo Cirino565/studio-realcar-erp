@@ -1,6 +1,7 @@
 import { requirePagePermission } from "@/lib/auth";
 import { listarRetornos } from "@/lib/retornos";
-import { custoMensagemMarketing, modoSaudade } from "@/lib/whatsapp-api";
+import { saudadesPorDia } from "@/lib/saudade-automatica";
+import { modoSaudade } from "@/lib/whatsapp-api";
 
 import RetornosClient from "./components/RetornosClient";
 
@@ -12,9 +13,9 @@ export default async function RetornosPage() {
   // trava de 15 dias entre mensagens (retorno, aniversario, promocao).
   const { itens, pausados } = await listarRetornos();
 
-  // Envio do "Saudade de voce" pelo WhatsApp oficial (ligado no Railway).
+  // "Saudade de voce" automatico pelo WhatsApp oficial (ligado no Railway).
   const modo = modoSaudade();
-  const envioOficial = modo === "desligado" ? null : { modo, custo: custoMensagemMarketing() };
+  const envioOficial = modo === "desligado" ? null : { modo, porDia: saudadesPorDia() };
 
   return (
     <RetornosClient itens={itens} pausados={pausados} semConfiguracao={false} envioOficial={envioOficial} />
