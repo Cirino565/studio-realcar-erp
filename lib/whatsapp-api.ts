@@ -33,6 +33,12 @@ import { procedimentoEhDepilacao } from "@/lib/whatsapp";
 //   WHATSAPP_URL_PUBLICA            endereco do CRM (ex.: https://crm.seudominio.com.br);
 //                                   sem ela, usa o endereco do Railway.
 //
+// 2a chamada de confirmacao (modelo de Utilidade), a tarde, so para quem nao
+// respondeu a confirmacao da manha:
+//   WHATSAPP_CONFIRMACAO_LEMBRETE           "ligado" | "teste"
+//   WHATSAPP_TEMPLATE_CONFIRMACAO_LEMBRETE  nome do modelo (padrao confirmacao_lembrete)
+//   WHATSAPP_CONFIRMACAO_LEMBRETE_HORA      hora (padrao 15)
+//
 // Pedido de avaliacao no Google (modelo de Utilidade), no dia seguinte:
 //   WHATSAPP_AVALIACAO              "ligado" (clientes) | "teste" (so o numero de teste)
 //   WHATSAPP_TEMPLATE_AVALIACAO     nome do modelo aprovado (padrao avaliacao_atendimento)
@@ -607,6 +613,99 @@ export async function enviarAvaliacaoWhatsapp(dados: { telefone: string; primeir
     return { ok: true as const, template };
   } catch (erro) {
     console.error("[whatsapp] falha no envio da avaliacao", erro);
+    return { ok: false as const, erro: "Sem resposta da Telnyx.", template };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 2a chamada de confirmacao: mesmos botoes (Confirmo / Preciso remarcar) e os
+// mesmos codigos, entao a resposta funciona igual a da 1a mensagem.
+
+export const TEMPLATE_CONFIRMACAO_LEMBRETE = "confirmacao_lembrete";
+
+export function modoLembreteConfirmacao(): ModoConfirmacao {
+  if (!process.env.TELNYX_API_KEY || !process.env.WHATSAPP_NUMERO_STUDIO) return "desligado";
+  const modo = (process.env.WHATSAPP_CONFIRMACAO_LEMBRETE || "").trim().toLowerCase();
+  if (modo === "ligado") return "ligado";
+  if (modo === "teste" && process.env.WHATSAPP_TELEFONE_TESTE) return "teste";
+  return "desligado";
+}
+
+export function horaLembreteConfirmacao() {
+  const hora = Number(process.env.WHATSAPP_CONFIRMACAO_LEMBRETE_HORA);
+  return Number.isInteger(hora) && hora >= 11 && hora <= 19 ? hora : 15;
+}
+
+export function templateDoLembreteConfirmacao() {
+  return (process.env.WHATSAPP_TEMPLATE_CONFIRMACAO_LEMBRETE || "").trim() || TEMPLATE_CONFIRMACAO_LEMBRETE;
+}
+
+/** "Ainda nao recebemos sua confirmacao..." (nome, dia, hora + botoes). */
+export async function enviarLembreteConfirmacaoWhatsapp(dados: {
+  agendamentoId: number;
+  telefone: string;
+  primeiroNome: string;
+  dia: string; // "amanhã" ou "segunda-feira"
+  horario: string;
+}) {
+  const chave = process.env.TELNYX_API_KEY;
+  const de = telefoneInternacional(process.env.WHATSAPP_NUMERO_STUDIO);
+  const para = telefoneInternacional(dados.telefone);
+  const template = templateDoLembreteConfirmacao();
+  if (!chave || !de) return { ok: false as const, erro: "WhatsApp automático não configurado.", template };
+  if (!para) return { ok: false as const, erro: "Telefone da cliente inválido.", template };
+
+  const perfil = (process.env.TELNYX_MESSAGING_PROFILE_ID || "").trim();
+  const corpo = {
+    from: de,
+    to: para,
+    ...(perfil ? { messaging_profile_id: perfil } : {}),
+    whatsapp_message: {
+      type: "template",
+      template: {
+        name: template,
+        language: { policy: "deterministic", code: "pt_BR" },
+        components: [
+          {
+            type: "body",
+            parameters: [
+              { type: "text", text: textoVariavel(dados.primeiroNome) },
+              { type: "text", text: textoVariavel(dados.dia) },
+              { type: "text", text: textoVariavel(dados.horario) },
+            ],
+          },
+          {
+            type: "button",
+            sub_type: "quick_reply",
+            index: 0,
+            parameters: [{ type: "payload", payload: `CONFIRMAR:${dados.agendamentoId}` }],
+          },
+          {
+            type: "button",
+            sub_type: "quick_reply",
+            index: 1,
+            parameters: [{ type: "payload", payload: `REMARCAR:${dados.agendamentoId}` }],
+          },
+        ],
+      },
+    },
+  };
+
+  try {
+    const resposta = await fetch(URL_TELNYX, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" },
+      body: JSON.stringify(corpo),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!resposta.ok) {
+      const texto = (await resposta.text().catch(() => "")).slice(0, 500);
+      console.error("[whatsapp] 2a confirmacao recusada", resposta.status, texto);
+      return { ok: false as const, erro: `Telnyx respondeu ${resposta.status}.`, template };
+    }
+    return { ok: true as const, template };
+  } catch (erro) {
+    console.error("[whatsapp] falha no envio da 2a confirmacao", erro);
     return { ok: false as const, erro: "Sem resposta da Telnyx.", template };
   }
 }

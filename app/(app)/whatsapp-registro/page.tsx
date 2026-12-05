@@ -5,6 +5,7 @@ import {
   modoAniversarioAutomatico,
   modoAvaliacao,
   modoConfirmacaoAutomatica,
+  modoLembreteConfirmacao,
   modoLembretePacote,
   modoSaudade,
 } from "@/lib/whatsapp-api";
@@ -26,6 +27,8 @@ const NOMES_TIPO: Record<string, string> = {
   "avaliacao-erro": "Pedido de avaliação não saiu",
   "teste-avaliacao": "Teste do pedido de avaliação",
   "saudade-erro": "Saudade de você não saiu",
+  "lembrete-confirmacao-erro": "2ª chamada de confirmação não saiu",
+  "teste-lembrete-confirmacao": "Teste da 2ª chamada de confirmação",
   "teste-enviado": "Teste da confirmação",
   "teste-aniversario": "Teste do aniversário",
   "teste-pacote": "Teste do lembrete do pacote",
@@ -60,6 +63,7 @@ export default async function WhatsappRegistroPage() {
   const ligados = [
     { nome: "Agendamento confirmado (ao marcar)", modo: modoAgendamentoConfirmado() },
     { nome: "Confirmação da véspera", modo: modoConfirmacaoAutomatica() },
+    { nome: "2ª chamada de confirmação (15h)", modo: modoLembreteConfirmacao() },
     { nome: "Aniversário com presente", modo: modoAniversarioAutomatico() },
     { nome: "Lembrete das sessões do pacote", modo: modoLembretePacote() },
     { nome: "Pedido de avaliação no Google", modo: modoAvaliacao() },

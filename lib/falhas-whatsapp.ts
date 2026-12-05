@@ -8,7 +8,7 @@ import { inicioDia, agoraSaoPaulo } from "@/lib/aniversario-automatico";
 
 export type FalhaWhatsapp = {
   chave: string;
-  tipo: "Confirmação" | "Aniversário" | "Lembrete do pacote" | "Agendamento confirmado" | "Pedido de avaliação" | "Saudade de você";
+  tipo: "Confirmação" | "Aniversário" | "Lembrete do pacote" | "Agendamento confirmado" | "Pedido de avaliação" | "Saudade de você" | "2ª confirmação";
   nome: string;
   clienteId: number | null;
   erro: string;
@@ -21,6 +21,7 @@ const TIPOS = {
   "agendamento-erro": "Agendamento confirmado",
   "avaliacao-erro": "Pedido de avaliação",
   "saudade-erro": "Saudade de você",
+  "lembrete-confirmacao-erro": "2ª confirmação",
 } as const;
 
 const CATEGORIA_REGISTRO: Record<FalhaWhatsapp["tipo"], string> = {
@@ -30,6 +31,7 @@ const CATEGORIA_REGISTRO: Record<FalhaWhatsapp["tipo"], string> = {
   "Agendamento confirmado": "Agendamento confirmado",
   "Pedido de avaliação": "Avaliação Google",
   "Saudade de você": "Reativação",
+  "2ª confirmação": "Lembrete de confirmação",
 };
 
 function finalTelefone(telefone?: string | null) {

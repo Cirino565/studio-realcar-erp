@@ -1,6 +1,7 @@
 import { enviarAniversariosPendentes } from "@/lib/aniversario-automatico";
 import { enviarAvaliacoesPendentes } from "@/lib/avaliacao-automatica";
 import { enviarConfirmacoesPendentes } from "@/lib/confirmacao-automatica";
+import { enviarLembretesDeConfirmacao } from "@/lib/confirmacao-lembrete";
 import { enviarLembretesPacotePendentes } from "@/lib/pacote-lembrete";
 import { enviarResumoDasConfirmacoes } from "@/lib/resumo-confirmacoes";
 import { enviarSaudadesPendentes } from "@/lib/saudade-automatica";
@@ -8,6 +9,7 @@ import {
   modoAniversarioAutomatico,
   modoAvaliacao,
   modoConfirmacaoAutomatica,
+  modoLembreteConfirmacao,
   modoLembretePacote,
   modoSaudade,
 } from "@/lib/whatsapp-api";
@@ -44,6 +46,17 @@ export function iniciarAgendadorWhatsapp() {
           }
         } catch (erro) {
           console.error("[whatsapp] erro na rodada de confirmações", erro);
+        }
+      }
+      // 2a chamada (a tarde) para quem nao respondeu; antes do aviso das 17h.
+      if (confirmacaoLigada && modoLembreteConfirmacao() !== "desligado") {
+        try {
+          const resultado = await enviarLembretesDeConfirmacao();
+          if (resultado.enviados > 0) {
+            console.log(`[whatsapp] 2ª chamada de confirmação: ${resultado.enviados} (${resultado.motivo})`);
+          }
+        } catch (erro) {
+          console.error("[whatsapp] erro na 2ª chamada de confirmação", erro);
         }
       }
       if (confirmacaoLigada) {
