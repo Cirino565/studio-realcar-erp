@@ -109,21 +109,30 @@ export async function processarEventoWhatsapp(corpo: string) {
     acao = respostaAniversario;
   } else if (recebida) {
     // O formato do clique no botao muda conforme a plataforma: procura o codigo
-    // CONFIRMAR:id / REMARCAR:id em qualquer lugar do aviso, e se nao houver,
-    // o texto do botao ("Confirmo" / "Preciso remarcar").
-    const codigo = corpo.match(/\b(CONFIRMAR|REMARCAR):(\d{1,9})\b/);
-    let pedido: "CONFIRMAR" | "REMARCAR" | null = codigo ? (codigo[1] as "CONFIRMAR" | "REMARCAR") : null;
+    // CONFIRMAR:id / PRE_CONFIRMAR:id / REMARCAR:id em qualquer lugar do aviso,
+    // e se nao houver, o texto do botao ("Confirmo", "Confirmo o horário",
+    // "Preciso remarcar").
+    const codigo = corpo.match(/\b(PRE_CONFIRMAR|CONFIRMAR|REMARCAR):(\d{1,9})\b/);
+    type Pedido = "CONFIRMAR" | "PRE_CONFIRMAR" | "REMARCAR";
+    let pedido: Pedido | null = codigo ? (codigo[1] as Pedido) : null;
     if (!pedido) {
       const conteudo = normalizar(corpo);
-      if (/"(text|title|body)"\s*:\s*"confirmo"/.test(conteudo)) pedido = "CONFIRMAR";
+      if (/"(text|title|body)"\s*:\s*"confirmo o horario"/.test(conteudo)) pedido = "PRE_CONFIRMAR";
+      else if (/"(text|title|body)"\s*:\s*"confirmo"/.test(conteudo)) pedido = "CONFIRMAR";
       else if (/"(text|title|body)"\s*:\s*"preciso remarcar"/.test(conteudo)) pedido = "REMARCAR";
     }
 
     if (pedido && telefone) {
-      const agendamento = await acharAgendamento(codigo ? Number(codigo[2]) : null, telefone);
+      // Pre-reserva e confirmada com ate 7 dias de antecedencia: procura mais longe.
+      const agendamento = await acharAgendamento(codigo ? Number(codigo[2]) : null, telefone, pedido === "PRE_CONFIRMAR" ? 10 : 4);
       if (agendamento) {
         agendamentoId = agendamento.id;
-        acao = pedido === "CONFIRMAR" ? await confirmar(agendamento) : await pedirRemarcacao(agendamento);
+        acao =
+          pedido === "CONFIRMAR"
+            ? await confirmar(agendamento)
+            : pedido === "PRE_CONFIRMAR"
+              ? await confirmarPreReserva(agendamento)
+              : await pedirRemarcacao(agendamento);
       } else {
         acao = `${pedido.toLowerCase()}: agendamento não encontrado`;
       }
@@ -142,16 +151,18 @@ type AgendamentoResposta = {
   data: Date;
   status: string;
   procedimento: string;
+  preReserva: string | null;
   cliente: { nome: string };
 };
 
-async function acharAgendamento(id: number | null, telefone: string): Promise<AgendamentoResposta | null> {
+async function acharAgendamento(id: number | null, telefone: string, dias = 4): Promise<AgendamentoResposta | null> {
   const final = finalTelefone(telefone);
   const selecao = {
     id: true,
     data: true,
     status: true,
     procedimento: true,
+    preReserva: true,
     cliente: { select: { nome: true, whatsapp: true, telefone: true } },
   } as const;
 
@@ -165,10 +176,10 @@ async function acharAgendamento(id: number | null, telefone: string): Promise<Ag
     if (porId && doTelefone(porId)) return porId;
   }
 
-  // Sem codigo: o proximo agendamento (ate 4 dias) dessa cliente.
+  // Sem codigo: o proximo agendamento (ate 4 dias, ou 10 na pre-reserva) dessa cliente.
   const proximos = await prisma.agendamento.findMany({
     where: {
-      data: { gte: new Date(Date.now() - 2 * 60 * 60 * 1000), lt: new Date(Date.now() + 4 * 24 * 60 * 60 * 1000) },
+      data: { gte: new Date(Date.now() - 2 * 60 * 60 * 1000), lt: new Date(Date.now() + dias * 24 * 60 * 60 * 1000) },
       status: { in: ["Agendado", "Confirmado"] },
     },
     select: selecao,
@@ -187,7 +198,11 @@ function quando(data: Date) {
 async function confirmar(agendamento: AgendamentoResposta) {
   if (agendamento.status !== "Agendado") return `confirmar: já estava ${agendamento.status}`;
   await prisma.$transaction([
-    prisma.agendamento.update({ where: { id: agendamento.id }, data: { status: "Confirmado" } }),
+    // "Confirmo" da vespera tambem confirma a pre-reserva (sai a etiqueta PRE).
+    prisma.agendamento.update({
+      where: { id: agendamento.id },
+      data: { status: "Confirmado", ...(agendamento.preReserva === "PENDENTE" ? { preReserva: "CONFIRMADA" } : {}) },
+    }),
     prisma.auditoria.create({
       data: {
         modulo: "Agenda",
@@ -200,6 +215,33 @@ async function confirmar(agendamento: AgendamentoResposta) {
     }),
   ]);
   return "confirmado";
+}
+
+/** "Confirmo o horário" da mensagem de pre-reserva (7 dias antes). */
+async function confirmarPreReserva(agendamento: AgendamentoResposta) {
+  if (agendamento.preReserva !== "PENDENTE") return "pré-reserva: já estava confirmada";
+  await prisma.$transaction([
+    // So tira a marca de pre-reserva: a confirmacao da vespera continua saindo.
+    prisma.agendamento.update({ where: { id: agendamento.id }, data: { preReserva: "CONFIRMADA" } }),
+    prisma.auditoria.create({
+      data: {
+        modulo: "Agenda",
+        acao: "Cliente confirmou a pré-reserva pelo WhatsApp",
+        entidade: "Agendamento",
+        entidadeId: String(agendamento.id),
+        usuario: "Cliente (WhatsApp)",
+        detalhes: `${agendamento.cliente.nome} confirmou a pré-reserva de ${agendamento.procedimento} (${quando(agendamento.data)}).`,
+      },
+    }),
+  ]);
+  const dataISO = agendamento.data.toLocaleDateString("sv-SE", { timeZone: FUSO });
+  await enviarPush({
+    titulo: "Pré-reserva confirmada",
+    corpo: `${agendamento.cliente.nome} confirmou ${agendamento.procedimento} · ${quando(agendamento.data)}.`,
+    url: `/agenda?data=${dataISO}`,
+    tag: `pre-reserva-${agendamento.id}`,
+  }).catch(() => undefined);
+  return "pré-reserva confirmada";
 }
 
 async function pedirRemarcacao(agendamento: AgendamentoResposta) {

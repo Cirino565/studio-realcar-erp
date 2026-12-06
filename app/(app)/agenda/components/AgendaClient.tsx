@@ -651,8 +651,10 @@ export default function AgendaClient({
         `Retorno referente ao atendimento de ${formatarDataCurta(
           appointment.data,
         )}.`,
-      // Sessao de pacote ja paga: confirmado; retorno combinado: pre-reserva.
-      preReserva: !opcoes?.procedimento,
+      // Retorno (revisao sem custo ou sessao de pacote) ja sai marcado de
+      // verdade. Pre-reserva fica para o novo procedimento pago combinado
+      // no fim do atendimento (ex.: a proxima limpeza de pele).
+      preReserva: false,
     });
   }
 

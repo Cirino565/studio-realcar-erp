@@ -3,6 +3,7 @@ import { enviarAvaliacoesPendentes } from "@/lib/avaliacao-automatica";
 import { enviarConfirmacoesPendentes } from "@/lib/confirmacao-automatica";
 import { enviarLembretesDeConfirmacao } from "@/lib/confirmacao-lembrete";
 import { enviarLembretesPacotePendentes } from "@/lib/pacote-lembrete";
+import { enviarPreReservasPendentes } from "@/lib/pre-reserva-automatica";
 import { enviarResumoDasConfirmacoes } from "@/lib/resumo-confirmacoes";
 import { enviarSaudadesPendentes } from "@/lib/saudade-automatica";
 import {
@@ -11,6 +12,7 @@ import {
   modoConfirmacaoAutomatica,
   modoLembreteConfirmacao,
   modoLembretePacote,
+  modoPreReserva,
   modoSaudade,
 } from "@/lib/whatsapp-api";
 
@@ -35,7 +37,12 @@ export function iniciarAgendadorWhatsapp() {
     const pacoteLigado = modoLembretePacote() !== "desligado";
     const avaliacaoLigada = modoAvaliacao() !== "desligado";
     const saudadeLigada = modoSaudade() !== "desligado";
-    if (rodando || (!confirmacaoLigada && !aniversarioLigado && !pacoteLigado && !avaliacaoLigada && !saudadeLigada)) return;
+    const preReservaLigada = modoPreReserva() !== "desligado";
+    if (
+      rodando ||
+      (!confirmacaoLigada && !aniversarioLigado && !pacoteLigado && !avaliacaoLigada && !saudadeLigada && !preReservaLigada)
+    )
+      return;
     rodando = true;
     try {
       if (confirmacaoLigada) {
@@ -46,6 +53,17 @@ export function iniciarAgendadorWhatsapp() {
           }
         } catch (erro) {
           console.error("[whatsapp] erro na rodada de confirmações", erro);
+        }
+      }
+      // Pre-reservas: confirmacao 7 dias antes.
+      if (preReservaLigada) {
+        try {
+          const resultado = await enviarPreReservasPendentes();
+          if (resultado.enviados > 0) {
+            console.log(`[whatsapp] pré-reservas para confirmar: ${resultado.enviados} (${resultado.motivo})`);
+          }
+        } catch (erro) {
+          console.error("[whatsapp] erro na rodada de pré-reservas", erro);
         }
       }
       // 2a chamada (a tarde) para quem nao respondeu; antes do aviso das 17h.
