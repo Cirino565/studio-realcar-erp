@@ -45,6 +45,7 @@ import { apagarRascunhos, chaveRascunho, guardarRascunho, lerRascunho } from "@/
 import type { AppointmentDetails } from "./AppointmentDetailsModal";
 import { ProximoHorarioOpcoes, type TipoProximoHorario } from "./ProximoHorarioEscolha";
 import { lerProcedimentosExtras, somaValorExtras } from "@/lib/procedimentos-extras";
+import { pacotesPeloNome } from "@/lib/pacote-pelo-nome";
 import { mensagemErroAcao } from "@/lib/erro-acao";
 
 type ServicoFinalizacao = {
@@ -465,14 +466,24 @@ export default function FinalizarAtendimentoModal({
   const pacotesComSessao = pacotesDaCliente.filter(
     (pacote) => (pacote.sessoes ?? 0) > (pacote.sessoesFeitas ?? 0),
   );
-  // Automatico so quando ha um pacote e a sessao e sem cobranca (retorno ou
-  // R$ 0). Com dois ou mais, quem atende toca em cada um que fez hoje.
+  // Ja vem marcado: o pacote com o mesmo nome do procedimento de hoje (ou de
+  // um extra). Sem nome igual, e havendo um pacote so com sessao sem cobranca
+  // (retorno ou R$ 0), marca esse. A Vivian sempre pode tocar para mudar.
+  const pacotesDoNome = pacotesPeloNome(pacotesComSessao, [
+    procedimentoRealizado.trim() || currentAppointment.procedimento || "",
+    ...procedimentosExtras.map((item) => item.nome),
+  ]);
   const sessaoPacoteIds: number[] =
     sessaoPacoteEscolha !== undefined
       ? sessaoPacoteEscolha
-      : pacotesComSessao.length === 1 && (atendimentoRetorno || valorServico <= 0)
-        ? [pacotesComSessao[0].id]
-        : [];
+      : pacotesDoNome.length > 0
+        ? pacotesDoNome
+        : pacotesComSessao.length === 1 && (atendimentoRetorno || valorServico <= 0)
+          ? [pacotesComSessao[0].id]
+          : [];
+  const pacotesMarcados = pacotesComSessao.filter((pacote) =>
+    sessaoPacoteIds.includes(pacote.id),
+  );
   function alternarSessaoPacote(id: number) {
     setSessaoPacoteEscolha(
       sessaoPacoteIds.includes(id)
@@ -1054,37 +1065,51 @@ export default function FinalizarAtendimentoModal({
 
                     {pacotesComSessao.length > 0 ? (
                       <div className="mb-3 rounded-xl border border-violet-200 bg-violet-50 px-3 py-3">
-                        <p className="text-xs font-bold text-violet-900">
-                          Esta sessão é de pacote?
+                        <p className="text-sm font-bold text-violet-900">
+                          Sessão de pacote
                         </p>
-                        {pacotesComSessao.length > 1 ? (
-                          <p className="mt-0.5 text-[11px] text-violet-800">
-                            Toque em cada pacote feito hoje (pode ser mais de um).
-                          </p>
-                        ) : null}
-                        <div className="mt-2 flex flex-col gap-1.5">
+                        <p className="mt-0.5 text-xs text-violet-800">
+                          {pacotesComSessao.length > 1
+                            ? "Toque no pacote feito hoje. Pode marcar mais de um."
+                            : "Toque no pacote se esta sessão for dele."}
+                        </p>
+                        <div className="mt-2 flex flex-col gap-2">
                           {pacotesComSessao.map((pacote) => {
                             const escolhido = sessaoPacoteIds.includes(pacote.id);
+                            const feitas = pacote.sessoesFeitas ?? 0;
                             return (
                               <button
                                 key={pacote.id}
                                 type="button"
                                 aria-pressed={escolhido}
                                 onClick={() => alternarSessaoPacote(pacote.id)}
-                                className={`flex min-h-10 items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-[11px] font-semibold transition ${
+                                className={`flex min-h-12 items-center gap-3 rounded-xl border-2 px-3 py-2 text-left transition ${
                                   escolhido
-                                    ? "border-violet-500 bg-violet-600 text-white"
+                                    ? "border-violet-600 bg-violet-600 text-white"
                                     : "border-violet-200 bg-white text-violet-900 hover:bg-violet-100"
                                 }`}
                               >
-                                <span className="min-w-0 break-words">
-                                  {escolhido ? "✓ " : ""}
-                                  {pacote.descricao}
+                                <span
+                                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 text-sm font-black ${
+                                    escolhido
+                                      ? "border-white bg-white text-violet-700"
+                                      : "border-violet-300 bg-white text-transparent"
+                                  }`}
+                                  aria-hidden
+                                >
+                                  ✓
                                 </span>
-                                <span className="shrink-0 font-bold">
-                                  {escolhido
-                                    ? `vira a ${(pacote.sessoesFeitas ?? 0) + 1}ª de ${pacote.sessoes}`
-                                    : `${pacote.sessoesFeitas ?? 0} de ${pacote.sessoes} feitas`}
+                                <span className="min-w-0 flex-1">
+                                  <span className="block break-words text-sm font-semibold leading-5">
+                                    {pacote.descricao}
+                                  </span>
+                                  <span
+                                    className={`block text-xs ${escolhido ? "text-violet-100" : "text-violet-700"}`}
+                                  >
+                                    {escolhido
+                                      ? `Feito hoje: passa de ${feitas} para ${feitas + 1} de ${pacote.sessoes}`
+                                      : `${feitas} de ${pacote.sessoes} feitas`}
+                                  </span>
                                 </span>
                               </button>
                             );
@@ -1092,7 +1117,7 @@ export default function FinalizarAtendimentoModal({
                           <button
                             type="button"
                             onClick={() => setSessaoPacoteEscolha([])}
-                            className={`min-h-9 rounded-lg border px-3 text-[11px] font-semibold transition ${
+                            className={`min-h-11 rounded-xl border px-3 text-sm font-semibold transition ${
                               sessaoPacoteIds.length === 0
                                 ? "border-slate-500 bg-slate-200 text-slate-900"
                                 : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
@@ -1101,6 +1126,21 @@ export default function FinalizarAtendimentoModal({
                             {sessaoPacoteIds.length === 0 ? "✓ " : ""}Não é sessão de pacote
                           </button>
                         </div>
+                        {pacotesMarcados.length > 0 ? (
+                          <p className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+                            Ao finalizar:{" "}
+                            {pacotesMarcados
+                              .map(
+                                (pacote) =>
+                                  `${pacote.descricao} fica ${(pacote.sessoesFeitas ?? 0) + 1} de ${pacote.sessoes}`,
+                              )
+                              .join(" · ")}
+                          </p>
+                        ) : (
+                          <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+                            Nenhum pacote marcado: a sessão não será contada.
+                          </p>
+                        )}
                       </div>
                     ) : null}
 
@@ -1655,6 +1695,27 @@ export default function FinalizarAtendimentoModal({
                       ))}
                     </div>
                   </div>
+                  {pacotesComSessao.length > 0 ? (
+                    <div className="border-b border-slate-100 py-2.5">
+                      <p className="text-xs text-slate-500">Pacote</p>
+                      {pacotesMarcados.length > 0 ? (
+                        <div className="mt-1.5 space-y-1">
+                          {pacotesMarcados.map((pacote) => (
+                            <div key={pacote.id} className="flex items-start justify-between gap-3 text-xs">
+                              <span className="min-w-0 break-words font-semibold text-slate-800">{pacote.descricao}</span>
+                              <strong className="shrink-0 text-violet-700">
+                                fica {(pacote.sessoesFeitas ?? 0) + 1} de {pacote.sessoes}
+                              </strong>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mt-1 text-xs font-bold text-amber-700">
+                          Nenhum pacote marcado: a sessão não será contada
+                        </p>
+                      )}
+                    </div>
+                  ) : null}
                   <ResumoLinha label="Produtos" value={formatCurrency(totais.totalProdutos)} />
                   <ResumoLinha label="Total" value={formatCurrency(totais.total)} forte />
                   {sinalAbatidoPrevisto > 0 ? (
