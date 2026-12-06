@@ -30,6 +30,9 @@ import { procedimentoEhDepilacao } from "@/lib/whatsapp";
 //   WHATSAPP_TEMPLATE_AGENDAMENTO   nome do modelo aprovado (padrao agendamento_confirmado).
 //                                   Se o nome tiver "foto" (agendamento_confirmado_foto),
 //                                   vai junto a foto do predio no cabecalho.
+//   WHATSAPP_TEMPLATE_AGENDAMENTO_SEM_SINAL  modelo para horario SEM sinal
+//                                   (avaliacao gratuita, sessao de pacote). Sem ela,
+//                                   horario sem sinal nao recebe mensagem.
 //   WHATSAPP_URL_PUBLICA            endereco do CRM (ex.: https://crm.seudominio.com.br);
 //                                   sem ela, usa o endereco do Railway.
 //
@@ -469,6 +472,11 @@ export function templateDoAgendamento() {
   return (process.env.WHATSAPP_TEMPLATE_AGENDAMENTO || "").trim() || TEMPLATE_AGENDAMENTO;
 }
 
+/** Modelo para horario sem sinal (null = nao manda nada sem sinal). */
+export function templateDoAgendamentoSemSinal() {
+  return (process.env.WHATSAPP_TEMPLATE_AGENDAMENTO_SEM_SINAL || "").trim() || null;
+}
+
 /** Foto do predio (public/whatsapp) para o cabecalho do modelo "com foto". */
 export const CAMINHO_FOTO_PREDIO = "/whatsapp/edificio-metropolitan.jpg";
 
@@ -485,6 +493,8 @@ export type DadosAgendamentoConfirmado = {
   data: string; // "sexta-feira, 05/12"
   horario: string; // "14:00"
   procedimento: string;
+  /** Modelo a usar (padrao: o de horario com sinal). */
+  template?: string;
 };
 
 /** Manda o "Seu agendamento esta confirmado" (modelo aprovado pela Meta). */
@@ -492,7 +502,7 @@ export async function enviarAgendamentoConfirmadoWhatsapp(dados: DadosAgendament
   const chave = process.env.TELNYX_API_KEY;
   const de = telefoneInternacional(process.env.WHATSAPP_NUMERO_STUDIO);
   const para = telefoneInternacional(dados.telefone);
-  const template = templateDoAgendamento();
+  const template = dados.template || templateDoAgendamento();
   if (!chave || !de) return { ok: false as const, erro: "WhatsApp automático não configurado.", template };
   if (!para) return { ok: false as const, erro: "Telefone da cliente inválido.", template };
   const comFoto = template.toLowerCase().includes("foto");

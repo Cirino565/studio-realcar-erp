@@ -1,13 +1,20 @@
 import { prisma } from "@/lib/prisma";
 import { agoraSaoPaulo, inicioDia, primeiroNome } from "@/lib/aniversario-automatico";
 import { lerProcedimentosExtras, nomesParaMensagem } from "@/lib/procedimentos-extras";
-import { enviarAgendamentoConfirmadoWhatsapp, modoAgendamentoConfirmado } from "@/lib/whatsapp-api";
+import {
+  enviarAgendamentoConfirmadoWhatsapp,
+  modoAgendamentoConfirmado,
+  templateDoAgendamento,
+  templateDoAgendamentoSemSinal,
+} from "@/lib/whatsapp-api";
 
-// "Seu agendamento esta confirmado" sai sozinho pelo WhatsApp oficial assim
-// que o horario fica garantido: marcado com o sinal pago, sinal marcado como
-// pago depois, horario mudado (com sinal) ou pre-reserva confirmada (com sinal).
-// Nao sai para pre-reserva pendente, retorno, horario sem sinal ou que ja
-// passou. Uma vez por horario: mudar o horario manda de novo, com a nova data.
+// "Seu agendamento esta confirmado" sai sozinho pelo WhatsApp oficial quando
+// o horario e marcado, quando o sinal e marcado como pago depois, quando o
+// horario muda ou quando a pre-reserva e confirmada. Com sinal pago usa o
+// modelo que fala do sinal; sem sinal (avaliacao gratuita, sessao de pacote)
+// usa o modelo sem essa frase, se estiver configurado. Nao sai para
+// pre-reserva pendente, retorno ou horario que ja passou. Uma vez por
+// horario: mudar o horario manda de novo, com a nova data.
 
 export const CATEGORIA_AGENDAMENTO_CONFIRMADO = "Agendamento confirmado";
 const FUSO = "America/Sao_Paulo";
@@ -63,7 +70,9 @@ async function enviar(agendamentoId: number, agora: Date) {
   });
   if (!agendamento) return { enviado: false, motivo: "não encontrado" };
   if (agendamento.naturezaAtendimento === "RETORNO") return { enviado: false, motivo: "retorno" };
-  if (!agendamento.sinalPago) return { enviado: false, motivo: "sem sinal" };
+  const templateSemSinal = templateDoAgendamentoSemSinal();
+  if (!agendamento.sinalPago && !templateSemSinal) return { enviado: false, motivo: "sem sinal" };
+  const template = agendamento.sinalPago ? templateDoAgendamento() : templateSemSinal!;
   if (agendamento.preReserva === "PENDENTE") return { enviado: false, motivo: "pré-reserva" };
   if (agendamento.aguardandoRemarcacao || !STATUS_ATIVOS.includes(agendamento.status)) {
     return { enviado: false, motivo: "não está ativo" };
@@ -78,6 +87,7 @@ async function enviar(agendamentoId: number, agora: Date) {
   );
   const telefoneCliente = agendamento.cliente.whatsapp || agendamento.cliente.telefone;
   const dados = {
+    template,
     primeiroNome: primeiroNome(agendamento.cliente.nome),
     data: textoDataAgendamento(agendamento.data),
     horario: textoHoraAgendamento(agendamento.data),

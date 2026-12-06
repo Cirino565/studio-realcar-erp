@@ -1265,11 +1265,14 @@ export async function atualizarAgendamento({
     // Mensagem "Agendamento confirmado": o horario acabou de ficar garantido
     // (sinal marcado agora, horario mudou com sinal ou pre-reserva confirmada).
     {
-      const sinalAgora = naturezaAtendimento !== "RETORNO" && Boolean(dados.sinalPago);
+      // (Sem sinal so sai se houver o modelo sem sinal; a funcao confere.
+      // Sinal marcado depois de ja ter recebido a mensagem nao repete.)
+      const sinalAgora = Boolean(dados.sinalPago);
       const mudouHorario = agendamentoAnterior.data.getTime() !== agendamentoAtualizado.data.getTime();
       const confirmouPreReserva = agendamentoAnterior.preReserva === "PENDENTE" && dados.preReserva === false;
       mandarAgendamentoConfirmado =
-        sinalAgora && (!agendamentoAnterior.sinalPago || mudouHorario || confirmouPreReserva);
+        naturezaAtendimento !== "RETORNO" &&
+        ((sinalAgora && !agendamentoAnterior.sinalPago) || mudouHorario || confirmouPreReserva);
     }
 
     // Tirou a marca de pre-reserva na edicao: a cliente confirmou.
