@@ -21,6 +21,7 @@ export type ConfiguracaoClinicaView = {
   intervaloEntreAtendimentos: number;
   antecedenciaLembrete: number;
   toleranciaAtraso: number;
+  sinalPadrao: number;
   moeda: string;
   timezone: string;
   logoUrl: string | null;

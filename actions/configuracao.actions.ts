@@ -26,6 +26,7 @@ export type SalvarConfiguracaoInput = {
   intervaloEntreAtendimentos: number;
   antecedenciaLembrete: number;
   toleranciaAtraso: number;
+  sinalPadrao?: number;
   moeda: string;
   timezone: string;
   logoUrl?: string;
@@ -80,6 +81,10 @@ export async function salvarConfiguracaoClinica(dados: SalvarConfiguracaoInput) 
     ),
     antecedenciaLembrete: toSafeInteger(dados.antecedenciaLembrete, 24),
     toleranciaAtraso: toSafeInteger(dados.toleranciaAtraso, 10),
+    sinalPadrao:
+      Number.isFinite(Number(dados.sinalPadrao)) && Number(dados.sinalPadrao) > 0
+        ? Math.round(Number(dados.sinalPadrao) * 100) / 100
+        : 30,
     moeda: dados.moeda.trim() || "BRL",
     timezone: dados.timezone.trim() || "America/Sao_Paulo",
     logoUrl: toNullableText(dados.logoUrl),
@@ -111,5 +116,6 @@ export async function salvarConfiguracaoClinica(dados: SalvarConfiguracaoInput) 
 
   revalidatePath("/configuracoes");
   revalidatePath("/agenda");
+  revalidatePath("/marketing");
   revalidatePath("/");
 }

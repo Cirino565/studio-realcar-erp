@@ -2,8 +2,21 @@ import type { Prisma } from "@prisma/client";
 
 import { resolverContextoFinanceiroVenda } from "@/lib/financeiro";
 
-// Valor padrao do sinal de reserva. A recepcao pode trocar na hora de marcar.
-export const SINAL_PADRAO = 50;
+// Valor padrao do sinal de reserva, usado so se a configuracao nao existir.
+// O valor de verdade fica em Configuracoes > Agenda (sinalPadrao).
+// A recepcao pode trocar na hora de marcar.
+export const SINAL_PADRAO = 30;
+
+/** Valor padrao do sinal configurado em Configuracoes > Agenda. */
+export function valorSinalPadrao(configurado: number | null | undefined) {
+  const numero = Number(configurado);
+  return Number.isFinite(numero) && numero > 0 ? arredondarSinal(numero) : SINAL_PADRAO;
+}
+
+function arredondarSinal(valor: number) {
+  return Math.round((valor + Number.EPSILON) * 100) / 100;
+}
+
 
 export const CATEGORIA_SINAL = "Sinal";
 

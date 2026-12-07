@@ -219,6 +219,7 @@ function buildInitialForm(
       configuracao.intervaloEntreAtendimentos ?? 30,
     antecedenciaLembrete: configuracao.antecedenciaLembrete,
     toleranciaAtraso: configuracao.toleranciaAtraso,
+    sinalPadrao: configuracao.sinalPadrao ?? 30,
     moeda: configuracao.moeda || "BRL",
     timezone: configuracao.timezone || "America/Sao_Paulo",
     logoUrl: toText(configuracao.logoUrl),
@@ -1086,6 +1087,7 @@ export default function ConfiguracoesClient({
         "intervaloEntreAtendimentos",
         "antecedenciaLembrete",
         "toleranciaAtraso",
+        "sinalPadrao",
       ].includes(name)
         ? toNumber(value)
         : value,
@@ -1594,6 +1596,14 @@ export default function ConfiguracoesClient({
                   label="Tolerância de atraso"
                   name="toleranciaAtraso"
                   value={form.toleranciaAtraso}
+                  type="number"
+                  min={0}
+                  onChange={handleChange}
+                />
+                <Field
+                  label="Sinal padrão (R$)"
+                  name="sinalPadrao"
+                  value={form.sinalPadrao ?? 30}
                   type="number"
                   min={0}
                   onChange={handleChange}

@@ -7,6 +7,7 @@ import { listarRemarcacoesPendentes } from "@/lib/remarcacao";
 import { listarPreReservasParaConfirmar } from "@/lib/pre-reserva-lista";
 import { listarPresentesPendentes } from "@/lib/aniversario-automatico";
 
+import { valorSinalPadrao } from "@/lib/sinal";
 import AgendaClient from "./components/AgendaClient";
 
 type AgendaPageProps = {
@@ -268,6 +269,7 @@ export default async function AgendaPage({ searchParams }: AgendaPageProps) {
       select: {
         horarioAtendimento: true,
         intervaloEntreAtendimentos: true,
+        sinalPadrao: true,
       },
     }),
 
@@ -438,6 +440,7 @@ export default async function AgendaPage({ searchParams }: AgendaPageProps) {
         intervaloEntreAtendimentos={
           configuracaoClinica?.intervaloEntreAtendimentos ?? 30
         }
+        sinalPadrao={valorSinalPadrao(configuracaoClinica?.sinalPadrao)}
         podeEditarCliente={podeEditarCliente}
         podeRegistrarEvolucao={podeRegistrarEvolucao}
         driveConfigurado={isGoogleDriveConfigured()}

@@ -5,7 +5,7 @@ import { buscarDisponibilidadeAgenda } from "@/actions/agendamento.actions";
 import { requirePermission } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { diaValido, diasEntre, distribuirValor } from "@/lib/gasto-google-ads";
-import { SINAL_PADRAO, sincronizarSinalNoTx } from "@/lib/sinal";
+import { sincronizarSinalNoTx, valorSinalPadrao } from "@/lib/sinal";
 import { avisarNovoAgendamento } from "@/lib/aviso-agendamento";
 import { revalidatePath } from "next/cache";
 import type { LeadEtapa } from "@/app/(app)/marketing/types";
@@ -62,7 +62,7 @@ export type AgendarAvaliacaoLeadInput = {
   duracao: number;
   valor: number;
   sinalPago?: boolean;
-  // Valor do sinal (padrao R$ 50,00). Vai para o Financeiro.
+  // Valor do sinal (padrao em Configuracoes > Agenda). Vai para o Financeiro.
   valorSinal?: number;
   permitirEncaixeSemIntervalo?: boolean;
 };
@@ -947,7 +947,11 @@ export async function agendarAvaliacaoLead(dados: AgendarAvaliacaoLeadInput) {
       await sincronizarSinalNoTx(tx, {
         agendamentoId: agendamento.id,
         sinalPago: true,
-        valorSinal: dados.valorSinal ?? SINAL_PADRAO,
+        valorSinal:
+          dados.valorSinal ??
+          valorSinalPadrao(
+            (await tx.configuracaoClinica.findFirst({ select: { sinalPadrao: true } }))?.sinalPadrao,
+          ),
       });
     }
 

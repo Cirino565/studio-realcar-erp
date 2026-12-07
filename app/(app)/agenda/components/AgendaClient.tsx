@@ -128,6 +128,7 @@ type Props = {
   initialView: "day" | "week";
   horarioAtendimento?: string | null;
   intervaloEntreAtendimentos: number;
+  sinalPadrao?: number;
   podeEditarCliente: boolean;
   podeRegistrarEvolucao: boolean;
   driveConfigurado?: boolean;
@@ -318,6 +319,7 @@ export default function AgendaClient({
   initialView,
   horarioAtendimento,
   intervaloEntreAtendimentos,
+  sinalPadrao = 30,
   podeEditarCliente,
   podeRegistrarEvolucao,
   driveConfigurado,
@@ -868,6 +870,7 @@ export default function AgendaClient({
         servicos={servicos}
         areaPadraoAgendamento={areaPadraoAgendamento}
         intervaloEntreAtendimentos={intervaloEntreAtendimentos}
+        sinalPadrao={sinalPadrao}
         formasPagamento={formasPagamento}
         initialPayload={novoHorario}
         remarcacoesPendentes={remarcacoesPendentes}

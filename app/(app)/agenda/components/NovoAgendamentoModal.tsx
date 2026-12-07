@@ -39,6 +39,7 @@ import type { RemarcacaoPendente } from "@/lib/remarcacao";
 import IndicadaPorPicker from "@/components/clientes/IndicadaPorPicker";
 import { mensagemErroAcao } from "@/lib/erro-acao";
 import { areaDaProfissional } from "@/lib/area-cliente";
+import { textoSinalPadrao } from "@/lib/sinal-texto";
 import type { FormaPagamentoFinalizacao } from "./FinalizarAtendimentoModal";
 
 type Cliente = {
@@ -113,6 +114,7 @@ type Props = {
   servicos: ServicoAgenda[];
   areaPadraoAgendamento: "estetica" | "cilios" | null;
   intervaloEntreAtendimentos: number;
+  sinalPadrao?: number;
   formasPagamento?: FormaPagamentoFinalizacao[];
   initialPayload: NovoAgendamentoPayload | null;
   // Clientes que desmarcaram e estao para remarcar (para avisar e levar o sinal).
@@ -249,6 +251,7 @@ export default function NovoAgendamentoModal({
   servicos,
   areaPadraoAgendamento,
   intervaloEntreAtendimentos,
+  sinalPadrao = 30,
   formasPagamento = [],
   initialPayload,
   remarcacoesPendentes = [],
@@ -2049,7 +2052,7 @@ export default function NovoAgendamentoModal({
                   onChange={(event) => {
                     setSinalPago(event.target.checked);
                     if (event.target.checked && parseCurrency(valorSinal) <= 0) {
-                      setValorSinal("50,00");
+                      setValorSinal(textoSinalPadrao(sinalPadrao));
                     }
                   }}
                   className="size-5 shrink-0 accent-emerald-600"
@@ -2069,7 +2072,7 @@ export default function NovoAgendamentoModal({
                       inputMode="decimal"
                       value={valorSinal}
                       onChange={(event) => setValorSinal(event.target.value)}
-                      placeholder="50,00"
+                      placeholder={textoSinalPadrao(sinalPadrao)}
                       className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-900 outline-none focus:border-emerald-400 dark:border-white/10 dark:bg-white/[0.06] dark:text-white"
                     />
                   </label>

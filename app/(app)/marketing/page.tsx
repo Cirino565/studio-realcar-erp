@@ -13,6 +13,7 @@ import {
   itemDaVenda,
   type ItemReceitaCampanha,
 } from "@/lib/receita-campanha";
+import { valorSinalPadrao } from "@/lib/sinal";
 import MarketingClient from "./components/MarketingClient";
 
 export default async function MarketingPage() {
@@ -417,12 +418,13 @@ export default async function MarketingPage() {
   const procedimentosInteresse = procedimentosInteresseBase.map((item) => item.nome);
   // Dias para o perdido "esfriar" antes da reativacao (mesma regra da tela Reativar).
   const configReativacao = await prisma.configuracaoClinica.findFirst({
-    select: { reativacaoDiasEsfriar: true },
+    select: { reativacaoDiasEsfriar: true, sinalPadrao: true },
   });
 
   return (
     <MarketingClient
       diasEsfriarReativacao={configReativacao?.reativacaoDiasEsfriar ?? 7}
+      sinalPadrao={valorSinalPadrao(configReativacao?.sinalPadrao)}
       leads={leads}
       vinculosClique={calcularVinculosClique(leads)}
       campanhas={campanhas}
