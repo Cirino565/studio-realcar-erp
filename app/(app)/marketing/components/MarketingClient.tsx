@@ -42,6 +42,7 @@ import { registrarLeadInstagram, type ResultadoLeadInstagram } from "@/actions/l
 import { marcarUltimaMensagemPerdidos } from "@/actions/reativacao-perdidos.actions";
 import { campanhaEhInstagram } from "@/lib/campanha-instagram";
 import type { VinculoDoLead } from "@/lib/vinculo-clique";
+import type { Lead } from "@prisma/client";
 import VinculoCliquePainel from "./VinculoCliquePainel";
 import {
   agendarAvaliacaoLead,
@@ -141,6 +142,8 @@ type TabKey = "pipeline" | "campanhas" | "mensagens";
 
 type ConflitoTelefoneLead = {
   dados: LeadFormData;
+  // Veio do botao "Salvar e agendar": depois de resolver, abre o agendamento.
+  agendar?: boolean;
   clienteExistente: {
     id: number;
     nome: string;
@@ -765,12 +768,35 @@ export default function MarketingClient({
     });
   }
 
-  function salvarLead(dados: LeadFormData) {
+  // Lead recem-salvo no formato da lista, para abrir o agendamento na hora
+  // (a lista atualiza logo depois e troca pelos dados completos).
+  function leadParaAgendar(base: Lead): MarketingLead {
+    return {
+      ...base,
+      cliente: null,
+      agendamento: null,
+      campanha: null,
+      interacoes: [],
+      receitaRastreada: 0,
+      cliquePago: false,
+    };
+  }
+
+  function salvarLead(dados: LeadFormData, agendar = false) {
     executar(async () => {
       if (leadEditando) {
-        await atualizarLead({ ...dados, id: leadEditando.id });
+        const editado = leadEditando;
+        await atualizarLead({ ...dados, id: editado.id });
         setLeadModal(false);
         setLeadEditando(null);
+        if (agendar) {
+          setAgendamentoModal({
+            ...editado,
+            nome: dados.nome.trim() || editado.nome,
+            telefone: dados.telefone || null,
+            interesse: dados.interesse || null,
+          });
+        }
         return;
       }
 
@@ -778,15 +804,17 @@ export default function MarketingClient({
       if (verificacao.clienteExistente || verificacao.leadAtivo) {
         setConflitoTelefone({
           dados,
+          agendar,
           clienteExistente: verificacao.clienteExistente,
           leadAtivo: verificacao.leadAtivo,
         });
         return;
       }
 
-      await criarLead(dados);
+      const criado = await criarLead(dados);
       setLeadModal(false);
       setLeadEditando(null);
+      if (agendar && criado) setAgendamentoModal(leadParaAgendar(criado));
     });
   }
 
@@ -795,7 +823,7 @@ export default function MarketingClient({
     if (!conflito) return;
 
     executar(async () => {
-      await criarLead({
+      const criado = await criarLead({
         ...conflito.dados,
         resolucaoTelefone: resolucao,
         clienteIdVinculo: resolucao === "vincular" ? conflito.clienteExistente?.id || null : null,
@@ -803,6 +831,7 @@ export default function MarketingClient({
       setConflitoTelefone(null);
       setLeadModal(false);
       setLeadEditando(null);
+      if (conflito.agendar && criado) setAgendamentoModal(leadParaAgendar(criado));
     });
   }
 
@@ -1713,6 +1742,7 @@ export default function MarketingClient({
         procedimentosInteresse={procedimentosInteresse}
         onClose={() => { setLeadModal(false); setLeadEditando(null); }}
         onSubmit={salvarLead}
+        podeAgendar={podeGerenciarAgenda}
         disabled={isPending}
       />
       <TelefoneDuplicadoModal
@@ -3806,6 +3836,7 @@ function LeadModal({
   procedimentosInteresse,
   onClose,
   onSubmit,
+  podeAgendar: podeAgendarAgenda,
   disabled,
 }: {
   open: boolean;
@@ -3813,9 +3844,13 @@ function LeadModal({
   campanhas: MarketingCampanha[];
   procedimentosInteresse: string[];
   onClose: () => void;
-  onSubmit: (dados: LeadFormData) => void;
+  onSubmit: (dados: LeadFormData, agendar?: boolean) => void;
+  podeAgendar?: boolean;
   disabled: boolean;
 }) {
+  // Qual botao foi tocado: "Salvar e agendar" ou "So salvar".
+  const agendarRef = useRef(false);
+  const mostrarAgendar = Boolean(podeAgendarAgenda) && (!lead || isLeadAberto(lead));
   const [form, setForm] = useState<LeadFormData>({ nome: "", telefone: "", origem: "Instagram", interesse: "", etapa: "Novo", valorPrevisto: 0, observacoes: "", campanhaId: null, codigoAtendimento: "" });
 
   useEffect(() => {
@@ -3837,7 +3872,7 @@ function LeadModal({
 
   return (
     <Modal title={lead ? "Editar lead" : "Novo lead"} description={lead ? "Atualize os dados comerciais sem perder o histórico." : "Cadastre uma oportunidade e acompanhe todo o ciclo comercial."} onClose={onClose}>
-      <form onSubmit={(event) => { event.preventDefault(); onSubmit(form); }} className="grid gap-4">
+      <form onSubmit={(event) => { event.preventDefault(); onSubmit(form, agendarRef.current); agendarRef.current = false; }} className="grid gap-4">
         <Input label="Nome" value={form.nome} onChange={(value) => setForm((prev) => ({ ...prev, nome: value }))} required />
         <div className="grid gap-4 sm:grid-cols-2">
           <Input label="Telefone / WhatsApp" value={form.telefone} onChange={(value) => setForm((prev) => ({ ...prev, telefone: formatarTelefoneDigitado(value) }))} placeholder="(11) 91234-5678" />
@@ -3871,7 +3906,23 @@ function LeadModal({
         </div>
         <Textarea label="Observações" value={form.observacoes} onChange={(value) => setForm((prev) => ({ ...prev, observacoes: value }))} />
         <div className="rounded-2xl border border-cyan-300/15 bg-cyan-400/8 p-3 text-xs leading-5 text-cyan-100">O CRM compara o telefone com leads ativos e clientes existentes para reduzir cadastros duplicados.</div>
-        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end"><Button type="button" variant="outline" onClick={onClose}>Cancelar</Button><Button type="submit" disabled={disabled}>{disabled ? "Salvando..." : lead ? "Salvar alterações" : "Salvar lead"}</Button></div>
+        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+          <Button type="button" variant="outline" onClick={onClose}>Cancelar</Button>
+          <Button type="submit" variant={mostrarAgendar ? "outline" : "default"} disabled={disabled} onClick={() => { agendarRef.current = false; }}>
+            {disabled ? "Salvando..." : mostrarAgendar ? "Só salvar" : lead ? "Salvar alterações" : "Salvar lead"}
+          </Button>
+          {mostrarAgendar ? (
+            <Button
+              type="submit"
+              disabled={disabled}
+              onClick={() => { agendarRef.current = true; }}
+              className="h-12 bg-emerald-600 text-base font-bold text-white hover:bg-emerald-700"
+            >
+              <CalendarPlus className="size-5" />
+              {disabled ? "Salvando..." : lead?.agendamento ? "Salvar e remarcar" : "Salvar e agendar"}
+            </Button>
+          ) : null}
+        </div>
       </form>
     </Modal>
   );
