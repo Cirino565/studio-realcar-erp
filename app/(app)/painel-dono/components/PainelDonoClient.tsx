@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import AvisoMetaAds from "./AvisoMetaAds";
+import type { AvisoMeta } from "@/lib/gasto-meta-ads";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, ChevronDown, Clock3 } from "lucide-react";
 
@@ -384,10 +386,12 @@ export default function PainelDonoClient({
   dados,
   mes,
   falhasWhatsapp = [],
+  avisoMeta = null,
 }: {
   dados: PainelDono;
   mes?: ComoEstaOMes | null;
   falhasWhatsapp?: FalhaWhatsapp[];
+  avisoMeta?: AvisoMeta | null;
 }) {
   const [detalhe, setDetalhe] = useState<Detalhe | null>(null);
   const abrir: AbrirDetalhe = setDetalhe;
@@ -404,6 +408,7 @@ export default function PainelDonoClient({
   return (
     <div className="space-y-5">
       <FalhasWhatsappAviso falhas={falhasWhatsapp} />
+      <AvisoMetaAds aviso={avisoMeta} />
 
       {mes ? <ComoEstaOMesCard mes={mes} abrir={abrir} /> : null}
 

@@ -578,6 +578,9 @@ model CampanhaMarketing {
   // que dia ("2026-10-15") o gasto diario passa a ser lancado sozinho.
   googleAdsCampanhaId  String? @unique
   gastoAutomaticoDesde String?
+  // Ligacao com a campanha na Meta (Instagram/Facebook): numero da campanha la.
+  // O gasto diario entra sozinho a partir de 01/12/2026.
+  metaCampanhaId       String? @unique
   leadsRelacionados Lead[]
   clientesAquisicao Cliente[]
   vendas            Venda[]
@@ -631,6 +634,34 @@ model GastoGoogleAdsDia {
 
   @@unique([googleCampanhaId, data])
   @@index([data])
+}
+
+// Gasto diario de cada campanha na Meta (Instagram/Facebook), buscado uma vez
+// por dia na conta de anuncios do Studio. So o gasto dos anuncios (nunca as
+// recargas de saldo). Um registro por campanha por dia.
+model GastoMetaDia {
+  id             Int      @id @default(autoincrement())
+  metaCampanhaId String
+  campanhaNome   String
+  data           String
+  custo          Float
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([metaCampanhaId, data])
+  @@index([data])
+}
+
+// Como foi a ultima busca do gasto da Meta (uma linha so, id 1).
+model SincronizacaoMeta {
+  id              Int       @id @default(1)
+  ultimaTentativa DateTime?
+  ultimoSucesso   DateTime?
+  // "chave" (vencida/invalida), "conta" (conta diferente) ou "outro".
+  erroTipo        String?
+  erro            String?
+  tokenVenceEm    DateTime?
+  updatedAt       DateTime  @updatedAt
 }
 
 model ContaFixa {
