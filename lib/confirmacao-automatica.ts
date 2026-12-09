@@ -78,6 +78,7 @@ export async function enviarConfirmacoesPendentes() {
     where: {
       data: { gte: inicio, lt: fim },
       status: "Agendado",
+      semMensagemAutomatica: false,
       comunicacoes: {
         none: {
           categoria: CATEGORIA,

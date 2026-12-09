@@ -136,6 +136,7 @@ model Agendamento {
   @@index([naturezaAtendimento, data])
   @@index([agendamentoOrigemId])
   @@index([evolucaoStatus, evolucaoPendenteDesde])
+  semMensagemAutomatica Boolean @default(false)
 }
 
 model Profissional {

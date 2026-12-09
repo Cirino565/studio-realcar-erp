@@ -164,6 +164,8 @@ model Agendamento {
   // Desmarcacao: a cliente cancelou (ou faltou) e vai remarcar. Fica na lista
   // "Para remarcar" da Agenda ate ganhar uma nova data.
   aguardandoRemarcacao Boolean       @default(false)
+  // Desmarcado "Avisar a cliente pelo WhatsApp": nenhuma mensagem automatica deste horario.
+  semMensagemAutomatica Boolean      @default(false)
   // O sinal pago ficou guardado para a nova data (vai junto ao remarcar).
   sinalGuardado        Boolean       @default(false)
   // Procedimentos marcados no mesmo horario alem do principal (lista em JSON).

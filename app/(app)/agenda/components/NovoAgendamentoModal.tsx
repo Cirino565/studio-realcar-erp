@@ -99,6 +99,7 @@ type NovoAgendamentoPayload = NovoHorarioPayload & {
   observacoes?: string;
   sinalPago?: boolean;
   valorSinal?: number;
+  semMensagemAutomatica?: boolean;
   naturezaAtendimento?: "PROCEDIMENTO" | "RETORNO";
   agendamentoOrigemId?: number | null;
   /** Mostra a escolha "Pré-reserva / Confirmado" ja marcada assim. */
@@ -296,6 +297,8 @@ export default function NovoAgendamentoModal({
   const [status, setStatus] = useState("Agendado");
   const [observacoes, setObservacoes] = useState("");
   const [sinalPago, setSinalPago] = useState(false);
+  // Caixinha "Avisar a cliente pelo WhatsApp" (marcada = recebe as mensagens).
+  const [avisarWhatsapp, setAvisarWhatsapp] = useState(true);
   // Remarcacao: usar o sinal que ficou guardado quando a cliente desmarcou.
   const [usarSinalGuardado, setUsarSinalGuardado] = useState(true);
   const [valorSinal, setValorSinal] = useState("");
@@ -443,6 +446,7 @@ export default function NovoAgendamentoModal({
         ? false
         : Boolean(initialPayload?.sinalPago),
     );
+    setAvisarWhatsapp(!initialPayload?.semMensagemAutomatica);
     setValorSinal(valorParaInput(initialPayload?.valorSinal));
     setUsarSinalGuardado(true);
     setFormaSinalId(
@@ -1040,6 +1044,7 @@ export default function NovoAgendamentoModal({
           naturezaAtendimento === "RETORNO" || !sinalPago || usandoSinalGuardado
             ? 0
             : parseCurrency(valorSinal),
+        semMensagemAutomatica: !avisarWhatsapp,
         remarcacaoDeId: remarcacaoDaCliente?.id,
         usarSinalGuardado: usandoSinalGuardado,
         formaPagamentoSinalId: formaSinalId ? Number(formaSinalId) : null,
@@ -2518,6 +2523,45 @@ export default function NovoAgendamentoModal({
               ) : null}
             </div>
           )}
+
+          {tipoAtendimento !== "bloqueio" && !modoEdicaoBloqueio ? (
+            <label
+              className={`mt-4 flex cursor-pointer items-center justify-between gap-4 rounded-xl border px-4 py-3 ${
+                avisarWhatsapp
+                  ? "border-emerald-200 bg-emerald-50/70 dark:border-emerald-500/30 dark:bg-emerald-500/10"
+                  : "border-amber-300 bg-amber-50 dark:border-amber-500/40 dark:bg-amber-500/10"
+              }`}
+            >
+              <span>
+                <span
+                  className={`block text-sm font-bold ${
+                    avisarWhatsapp
+                      ? "text-emerald-800 dark:text-emerald-200"
+                      : "text-amber-800 dark:text-amber-200"
+                  }`}
+                >
+                  Avisar a cliente pelo WhatsApp
+                </span>
+                <span
+                  className={`mt-0.5 block text-xs ${
+                    avisarWhatsapp
+                      ? "text-emerald-700/80 dark:text-emerald-300/80"
+                      : "text-amber-700 dark:text-amber-300"
+                  }`}
+                >
+                  {avisarWhatsapp
+                    ? "Ela recebe as mensagens automáticas deste horário."
+                    : "Desmarcado: ela não recebe nenhuma mensagem automática deste horário."}
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={avisarWhatsapp}
+                onChange={(event) => setAvisarWhatsapp(event.target.checked)}
+                className="size-6 shrink-0 accent-emerald-600"
+              />
+            </label>
+          ) : null}
 
         </div>
 

@@ -38,6 +38,7 @@ export async function enviarAvaliacoesPendentes(agora: Date = new Date()) {
     where: {
       data: { gte: inicioOntem, lt: inicioHoje },
       status: "Atendido",
+      semMensagemAutomatica: false,
       ...(modo === "teste" ? {} : { cliente: { comunicacoes: { none: { categoria: CATEGORIA_AVALIACAO_GOOGLE } } } }),
     },
     select: {

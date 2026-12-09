@@ -32,6 +32,8 @@ export async function enviarResumoDasConfirmacoes(agora: Date = new Date()) {
       data: { gte: inicioDia(janela.inicioISO), lt: inicioDia(janela.fimExclusivoISO) },
       status: { in: ["Agendado", "Confirmado"] },
       aguardandoRemarcacao: false,
+      // Sem mensagem automatica: ninguem espera a confirmacao pelo WhatsApp.
+      semMensagemAutomatica: false,
     },
     select: { data: true, status: true, cliente: { select: { nome: true } } },
     orderBy: { data: "asc" },

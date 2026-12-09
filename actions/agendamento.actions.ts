@@ -71,6 +71,8 @@ type NovoAgendamento = {
   status?: string;
   observacoes?: string;
   sinalPago?: boolean;
+  // true = a cliente nao recebe nenhuma mensagem automatica deste horario.
+  semMensagemAutomatica?: boolean;
   // Valor do sinal (vai para o Financeiro) e forma de pagamento usada.
   valorSinal?: number;
   formaPagamentoSinalId?: number | null;
@@ -996,6 +998,7 @@ export async function criarAgendamento(
             : Boolean(dados.sinalPago),
         naturezaAtendimento,
         agendamentoOrigemId,
+        semMensagemAutomatica: Boolean(dados.semMensagemAutomatica),
         preReserva: dados.preReserva ? "PENDENTE" : null,
         criadoPor: usuarioAtual.nome || usuarioAtual.email || null,
         serieId,
@@ -1226,6 +1229,9 @@ export async function atualizarAgendamento({
         naturezaAtendimento,
         agendamentoOrigemId,
         ...(dados.preReserva === true ? { preReserva: "PENDENTE" } : {}),
+        ...(dados.semMensagemAutomatica !== undefined
+          ? { semMensagemAutomatica: Boolean(dados.semMensagemAutomatica) }
+          : {}),
         statusAntesAtendimento:
           dados.status === "Em atendimento" ? undefined : null,
       },

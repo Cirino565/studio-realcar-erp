@@ -1,0 +1,1 @@
+ALTER TABLE "Agendamento" ADD COLUMN IF NOT EXISTS "semMensagemAutomatica" BOOLEAN NOT NULL DEFAULT false;

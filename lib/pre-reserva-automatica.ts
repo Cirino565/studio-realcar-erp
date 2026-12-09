@@ -40,6 +40,7 @@ export async function enviarPreReservasPendentes(agora: Date = new Date()) {
       preReserva: "PENDENTE",
       status: { in: ["Agendado", "Confirmado"] },
       aguardandoRemarcacao: false,
+      semMensagemAutomatica: false,
       data: { gt: new Date(agora.getTime() + UM_DIA_MS), lt: new Date(inicioHoje.getTime() + (DIAS_PARA_CONFIRMAR + 1) * UM_DIA_MS) },
       comunicacoes: { none: { categoria: CATEGORIA_PRE_RESERVA } },
     },

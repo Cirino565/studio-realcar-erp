@@ -22,6 +22,7 @@ import {
   UserRound,
   X,
   Sparkles,
+  BellOff,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -84,6 +85,8 @@ export type ClienteAtendimentoDetalhes = {
 
 export type AppointmentDetails = {
   id: number;
+  /** Desmarcado "Avisar a cliente pelo WhatsApp". */
+  semMensagemAutomatica?: boolean;
   /** Cliente nunca atendida antes deste horario. */
   primeiraVez?: boolean;
   clienteId: number;
@@ -463,6 +466,11 @@ export default function AppointmentDetailsModal({
                   {currentAppointment.naturezaAtendimento === "RETORNO" ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-cyan-50 px-2 py-0.5 text-[10px] font-bold text-cyan-700">
                       <CalendarClock size={11} /> Retorno sem custo
+                    </span>
+                  ) : null}
+                  {currentAppointment.semMensagemAutomatica ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                      <BellOff size={11} /> Sem WhatsApp
                     </span>
                   ) : null}
                   {currentAppointment.preReserva === "PENDENTE" ? (

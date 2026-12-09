@@ -102,6 +102,7 @@ type NovoAgendamentoPayload = NovoHorarioPayload & {
   observacoes?: string;
   sinalPago?: boolean;
   valorSinal?: number;
+  semMensagemAutomatica?: boolean;
   naturezaAtendimento?: "PROCEDIMENTO" | "RETORNO";
   agendamentoOrigemId?: number | null;
   preReserva?: boolean;
@@ -501,6 +502,7 @@ export default function AgendaClient({
       status: appointment.status,
       sinalPago: appointment.sinalPago,
       valorSinal: appointment.valorSinal,
+      semMensagemAutomatica: Boolean(appointment.semMensagemAutomatica),
       naturezaAtendimento: appointment.naturezaAtendimento,
       agendamentoOrigemId: appointment.agendamentoOrigemId,
       serieId: appointment.serieId,

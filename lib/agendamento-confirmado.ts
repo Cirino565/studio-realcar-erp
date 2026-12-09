@@ -65,10 +65,12 @@ async function enviar(agendamentoId: number, agora: Date) {
       procedimento: true,
       procedimentosExtras: true,
       clienteId: true,
+      semMensagemAutomatica: true,
       cliente: { select: { nome: true, whatsapp: true, telefone: true } },
     },
   });
   if (!agendamento) return { enviado: false, motivo: "não encontrado" };
+  if (agendamento.semMensagemAutomatica) return { enviado: false, motivo: "sem mensagem" };
   if (agendamento.naturezaAtendimento === "RETORNO") return { enviado: false, motivo: "retorno" };
   const templateSemSinal = templateDoAgendamentoSemSinal();
   if (!agendamento.sinalPago && !templateSemSinal) return { enviado: false, motivo: "sem sinal" };

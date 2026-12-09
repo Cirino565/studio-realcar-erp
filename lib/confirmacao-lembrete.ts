@@ -54,6 +54,7 @@ export async function enviarLembretesDeConfirmacao(agora: Date = new Date()) {
       data: { gte: inicioDia(janela.inicioISO), lt: inicioDia(janela.fimExclusivoISO) },
       status: "Agendado",
       aguardandoRemarcacao: false,
+      semMensagemAutomatica: false,
       AND: [
         // Recebeu a confirmacao da manha (hoje) ha pelo menos 3 horas...
         { comunicacoes: { some: { categoria: CATEGORIA_CONFIRMACAO, createdAt: { gte: inicioHoje, lte: limiteEnvio } } } },
