@@ -2429,8 +2429,8 @@ function CampanhasView({
   const [erroLocal, setErroLocal] = useState<string | null>(null);
   const [pendingLocal, startLocalTransition] = useTransition();
   // Filtro de periodo: abre sempre em "Ultimos 30 dias".
-  const [atalho, setAtalho] = useState<PeriodoAtalho>("30d");
-  const [periodo, setPeriodo] = useState(() => periodoDoAtalho("30d"));
+  const [atalho, setAtalho] = useState<PeriodoAtalho>("mes");
+  const [periodo, setPeriodo] = useState(() => periodoDoAtalho("mes"));
   // Filtro de situacao: abre mostrando so as campanhas ativas.
   const [situacao, setSituacao] = useState<SituacaoFiltro>("Ativa");
   // Visualizacao: abre em cartoes (um por campanha); a tabela continua disponivel.
@@ -2534,6 +2534,7 @@ function CampanhasView({
           <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">Período</span>
         <div className="flex flex-wrap gap-2" role="group" aria-label="Período">
           {([
+            ["mes", "Mês atual"],
             ["7d", "Últimos 7 dias"],
             ["30d", "Últimos 30 dias"],
             ["custom", "Personalizado"],

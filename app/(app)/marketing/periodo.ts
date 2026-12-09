@@ -2,7 +2,7 @@
 // Tudo aqui e calculo puro: recebe as vendas, os lancamentos, os leads e os
 // clientes e devolve os numeros de uma campanha DENTRO do intervalo.
 
-export type PeriodoAtalho = "7d" | "30d" | "custom";
+export type PeriodoAtalho = "mes" | "7d" | "30d" | "custom";
 
 export type VendaCampanhaMovimento = {
   campanhaId: number | null;
@@ -102,9 +102,11 @@ export function somarDias(dia: string, dias: number): string {
 
 /** "Ultimos 7 dias" = hoje e os 6 dias anteriores (idem para 30). */
 export function periodoDoAtalho(
-  atalho: "7d" | "30d",
+  atalho: "mes" | "7d" | "30d",
   hoje: string = hojeNoFuso(),
 ): { de: string; ate: string } {
+  // Mes atual: do dia 1 ate hoje.
+  if (atalho === "mes") return { de: `${hoje.slice(0, 8)}01`, ate: hoje };
   const dias = atalho === "7d" ? 7 : 30;
   return { de: somarDias(hoje, -(dias - 1)), ate: hoje };
 }
