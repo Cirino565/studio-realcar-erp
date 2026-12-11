@@ -431,12 +431,12 @@ export default async function Home() {
   const aniversarioAutomatico = modoAniversarioAutomatico() === "ligado";
   // Etiqueta "1a vez" na agenda de hoje.
   const primeiraVezHoje = await marcarPrimeiraVez(agendaHoje);
-  // Pedido de avaliacao automatico: quem foi atendida ontem e ja esta
-  // finalizada recebe sozinha; so volta para a lista se nao saiu ate 1h depois.
+  // Pedido de avaliacao automatico: quem tinha horario ontem (sem falta nem
+  // cancelamento) recebe sozinha; so volta para a lista se nao saiu ate 1h depois.
   const avaliacaoAutomatica = modoAvaliacao() === "ligado";
   const pedirAvaliacaoVisivel =
     avaliacaoAutomatica && !envioAutoAtrasado
-      ? pedirAvaliacao.filter((item) => !(item.quando === "ontem" && item.finalizado))
+      ? pedirAvaliacao.filter((item) => item.quando !== "ontem")
       : pedirAvaliacao;
 
   // Mensagens do Dashboard ja enviadas (botao fica cinza) e trava de 15 dias
@@ -899,8 +899,8 @@ export default async function Home() {
         </p>
         {avaliacaoAutomatica ? (
           <p className="-mt-1 mb-3 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
-            Automático ligado: quem foi atendida ontem e já está finalizada recebe o pedido sozinha às {horaEnvioAuto}h.
-            Aqui ficam só as outras.
+            Automático ligado: quem teve horário ontem (e não faltou) recebe o pedido sozinha às {horaEnvioAuto}h,
+            mesmo sem finalizar. Aqui ficam só os dias anteriores.
           </p>
         ) : null}
         <PedirAvaliacaoClient itens={pedirAvaliacaoVisivel} />

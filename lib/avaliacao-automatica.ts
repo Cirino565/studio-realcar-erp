@@ -5,10 +5,10 @@ import { lerProcedimentosExtras, nomesParaMensagem } from "@/lib/procedimentos-e
 import { enviarAvaliacaoWhatsapp, horaEnvioConfirmacao, modoAvaliacao } from "@/lib/whatsapp-api";
 
 // Pedido de avaliacao no Google sozinho pelo WhatsApp oficial, no dia
-// seguinte ao atendimento (o modelo fala "ontem"). So para quem foi atendida
-// ontem e ja esta finalizada ("Atendido"), e uma vez por cliente na vida: usa
-// o mesmo registro do "Ja pedi" do Dashboard. Quem nao foi finalizada continua
-// na lista "Pedir avaliacao hoje" para a Vivian ver.
+// seguinte ao atendimento (o modelo fala "ontem"). Para quem tinha horario
+// ontem e NAO foi marcada como falta ou cancelada: finalizada ou nao (a
+// recepcao marca "Faltou" na hora; se continua no horario, veio). Uma vez por
+// cliente na vida: usa o mesmo registro do "Ja pedi" do Dashboard.
 
 const LIMITE_POR_RODADA = 40;
 
@@ -37,7 +37,7 @@ export async function enviarAvaliacoesPendentes(agora: Date = new Date()) {
   const atendidas = await prisma.agendamento.findMany({
     where: {
       data: { gte: inicioOntem, lt: inicioHoje },
-      status: "Atendido",
+      status: { in: ["Atendido", "Agendado", "Confirmado", "Em atendimento"] },
       semMensagemAutomatica: false,
       ...(modo === "teste" ? {} : { cliente: { comunicacoes: { none: { categoria: CATEGORIA_AVALIACAO_GOOGLE } } } }),
     },
