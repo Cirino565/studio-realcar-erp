@@ -82,6 +82,8 @@ export type LancamentoFinanceiro = {
   contaFixaId?: number | null;
   competencia?: string | null;
   vencimento?: Date | null;
+  // Parcela adiada: o vencimento normal daquele mes.
+  vencimentoOriginal?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 };

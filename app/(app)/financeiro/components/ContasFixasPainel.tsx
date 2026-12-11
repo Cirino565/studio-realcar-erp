@@ -1,9 +1,10 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { AlertTriangle, CalendarClock, CheckCircle2, Pencil, Plus, Repeat } from "lucide-react";
+import { AlertTriangle, CalendarClock, CalendarPlus, CheckCircle2, Pencil, Plus, Repeat } from "lucide-react";
 
 import {
+  adiarParcelaContaFixa,
   alterarSituacaoContaFixa,
   pagarContaFixa,
   salvarContaFixa,
@@ -93,6 +94,8 @@ export default function ContasFixasPainel({ contasFixas = [], lancamentos, conta
   const [pendente, iniciar] = useTransition();
   const [mensagem, setMensagem] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   const [pagando, setPagando] = useState<{ id: number; valor: string; data: string; contaId: string } | null>(null);
+  // Adiar so a parcela deste mes: id do lancamento, nova data e o vencimento normal.
+  const [adiando, setAdiando] = useState<{ id: number; data: string; normal: string } | null>(null);
   const [form, setForm] = useState<Formulario | null>(null);
   const [gerenciarAberto, setGerenciarAberto] = useState(false);
 
@@ -142,6 +145,19 @@ export default function ContasFixasPainel({ contasFixas = [], lancamentos, conta
         setMensagem({ tipo: "erro", texto: erro instanceof Error ? erro.message : "Não foi possível salvar." });
       }
     });
+  }
+
+  function confirmarAdiamento() {
+    if (!adiando) return;
+    if (!adiando.data) {
+      setMensagem({ tipo: "erro", texto: "Escolha a nova data." });
+      return;
+    }
+    executar(
+      () => adiarParcelaContaFixa({ lancamentoId: adiando.id, novaData: adiando.data }),
+      "Conta adiada.",
+      () => setAdiando(null),
+    );
   }
 
   function confirmarPagamento() {
@@ -276,7 +292,9 @@ export default function ContasFixasPainel({ contasFixas = [], lancamentos, conta
                     : faltam <= 3
                       ? { texto: `Vence em ${faltam} dia(s)`, classe: "font-semibold text-amber-700 dark:text-amber-300" }
                       : { texto: `Vence ${diaCurto(`${vencimento}T12:00:00-03:00`)}`, classe: "text-slate-500 dark:text-slate-400" };
+              const adiada = !pago && item.vencimentoOriginal ? diaISO(item.vencimentoOriginal) : null;
               const emPagamento = pagando?.id === item.id;
+              const emAdiamento = adiando?.id === item.id;
               return (
                 <li key={item.id} className="py-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -288,6 +306,11 @@ export default function ContasFixasPainel({ contasFixas = [], lancamentos, conta
                       </p>
                       <p className={`mt-0.5 text-xs ${situacao.classe}`}>
                         {situacao.texto}
+                        {adiada ? (
+                          <span className="font-semibold text-sky-700 dark:text-sky-300">
+                            {" "}· adiada (era {diaCurto(`${adiada}T12:00:00-03:00`)})
+                          </span>
+                        ) : null}
                         {item.categoria ? <span className="font-normal text-slate-500 dark:text-slate-400"> · {item.categoria}</span> : null}
                       </p>
                     </div>
@@ -298,17 +321,35 @@ export default function ContasFixasPainel({ contasFixas = [], lancamentos, conta
                           <p className="text-[11px] text-slate-500 dark:text-slate-400">valor estimado</p>
                         ) : null}
                       </div>
-                      {!pago && !emPagamento ? (
+                      {!pago && !emPagamento && !emAdiamento ? (
+                        <button
+                          type="button"
+                          disabled={pendente}
+                          onClick={() => {
+                            setPagando(null);
+                            setAdiando({
+                              id: item.id,
+                              data: "",
+                              normal: adiada ?? vencimento,
+                            });
+                          }}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 px-3 text-xs font-semibold text-sky-800 hover:bg-sky-100 disabled:opacity-60 dark:border-sky-400/30 dark:bg-sky-500/10 dark:text-sky-200"
+                        >
+                          <CalendarPlus className="size-4" />
+                          Adiar
+                        </button>
+                      ) : null}
+                      {!pago && !emPagamento && !emAdiamento ? (
                         <button
                           type="button"
                           disabled={pendente}
                           onClick={() =>
-                            setPagando({
+                            (setAdiando(null), setPagando({
                               id: item.id,
                               valor: valorParaCampo(item.valor),
                               data: hoje,
                               contaId: item.contaFinanceiraId ? String(item.contaFinanceiraId) : "",
-                            })
+                            }))
                           }
                           className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60 dark:border-emerald-400/30 dark:bg-emerald-500/10 dark:text-emerald-200"
                         >
@@ -318,6 +359,54 @@ export default function ContasFixasPainel({ contasFixas = [], lancamentos, conta
                       ) : null}
                     </div>
                   </div>
+
+                  {emAdiamento && adiando ? (
+                    <div className="mt-3 grid gap-2 rounded-2xl border border-sky-200 bg-sky-50/60 p-3 dark:border-sky-400/20 dark:bg-sky-500/10 sm:grid-cols-[1fr_auto] sm:items-end">
+                      <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                        Pagar em (só esta parcela; a conta fixa continua igual)
+                        <input
+                          type="date"
+                          min={hoje}
+                          value={adiando.data}
+                          onChange={(event) => setAdiando({ ...adiando, data: event.target.value })}
+                          className={`mt-1 ${campo}`}
+                        />
+                      </label>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={pendente || !adiando.data}
+                          onClick={confirmarAdiamento}
+                          className="h-10 flex-1 rounded-xl bg-sky-600 px-4 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-60"
+                        >
+                          Adiar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAdiando(null)}
+                          className="h-10 rounded-xl border border-slate-200 px-3 text-sm font-semibold text-slate-600 dark:border-white/10 dark:text-slate-300"
+                        >
+                          Voltar
+                        </button>
+                      </div>
+                      {adiada && adiando.normal >= hoje ? (
+                        <button
+                          type="button"
+                          disabled={pendente}
+                          onClick={() =>
+                            executar(
+                              () => adiarParcelaContaFixa({ lancamentoId: item.id, novaData: adiando.normal }),
+                              "Adiamento desfeito.",
+                              () => setAdiando(null),
+                            )
+                          }
+                          className="text-left text-xs font-semibold text-sky-800 underline dark:text-sky-200 sm:col-span-2"
+                        >
+                          Desfazer: voltar para {diaCurto(`${adiando.normal}T12:00:00-03:00`)}
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
 
                   {emPagamento && pagando ? (
                     <div className="mt-3 grid gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3 dark:border-emerald-400/20 dark:bg-emerald-500/10 sm:grid-cols-4">

@@ -62,14 +62,17 @@ export async function salvarContaFixa(dados: SalvarContaFixaInput) {
       await tx.contaFixa.update({ where: { id }, data: base });
 
       // As contas ainda NAO pagas acompanham a mudanca (valor, nome, dia).
+      // Parcela adiada continua na data combinada: so o "vencimento normal" muda.
       const pendentes = await tx.lancamento.findMany({
         where: { contaFixaId: id, statusPagamento: "Pendente" },
-        select: { id: true, competencia: true },
+        select: { id: true, competencia: true, vencimentoOriginal: true },
       });
       for (const item of pendentes) {
-        const vencimento = item.competencia
+        const novoNormal = item.competencia
           ? vencimentoNaCompetencia(item.competencia, dia)
           : undefined;
+        const adiada = Boolean(item.vencimentoOriginal);
+        const vencimento = adiada ? undefined : novoNormal;
         await tx.lancamento.update({
           where: { id: item.id },
           data: {
@@ -79,6 +82,7 @@ export async function salvarContaFixa(dados: SalvarContaFixaInput) {
             categoria: base.categoria,
             contaFinanceiraId: base.contaFinanceiraId,
             ...(vencimento ? { vencimento, data: vencimento } : {}),
+            ...(adiada && novoNormal ? { vencimentoOriginal: novoNormal } : {}),
           },
         });
       }
@@ -218,4 +222,82 @@ export async function pagarContaFixa(dados: {
 
   revalidar();
   return { ok: true, mensagem: `${existente.descricao} marcada como paga.` };
+}
+
+function diaFormatadoBr(data: Date) {
+  return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric" }).format(data);
+}
+
+function diaISOBrasilia(data: Date) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(data);
+}
+
+/**
+ * Adiar UMA parcela (so a daquele mes) para outra data, sem pagar e sem mudar a
+ * regra da conta fixa. Ela deixa de aparecer como atrasada e passa a vencer na
+ * nova data. Adiar de volta para o dia normal desfaz o adiamento.
+ */
+export async function adiarParcelaContaFixa(dados: { lancamentoId: number; novaData: string }) {
+  const usuario = await requirePermission("financeiro.gerenciar");
+  const id = Math.trunc(Number(dados.lancamentoId));
+  const novaData = String(dados.novaData || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(novaData)) throw new Error("Escolha a nova data.");
+
+  const hoje = diaISOBrasilia(new Date());
+  if (novaData < hoje) return { ok: false, mensagem: "A nova data precisa ser hoje ou depois." };
+  const [ano, mes, dia] = hoje.split("-").map(Number);
+  const limite = new Date(Date.UTC(ano + 1, mes - 1, dia)).toISOString().slice(0, 10);
+  if (novaData > limite) return { ok: false, mensagem: "Escolha uma data até 1 ano para frente." };
+
+  const existente = await prisma.lancamento.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      contaFixaId: true,
+      statusPagamento: true,
+      descricao: true,
+      vencimento: true,
+      vencimentoOriginal: true,
+      data: true,
+    },
+  });
+  if (!existente || !existente.contaFixaId) throw new Error("Conta não encontrada.");
+  if (existente.statusPagamento !== "Pendente") {
+    return { ok: false, mensagem: "Esta conta já foi paga ou cancelada." };
+  }
+
+  const normal = existente.vencimentoOriginal ?? existente.vencimento ?? existente.data;
+  const vencimento = new Date(`${novaData}T12:00:00-03:00`);
+  const voltouAoNormal = diaISOBrasilia(normal) === novaData;
+
+  const atualizado = await prisma.lancamento.updateMany({
+    where: { id, statusPagamento: "Pendente" },
+    data: {
+      vencimento,
+      data: vencimento,
+      vencimentoOriginal: voltouAoNormal ? null : normal,
+    },
+  });
+  if (atualizado.count !== 1) {
+    return { ok: false, mensagem: "Esta conta foi alterada por outra pessoa. Atualize a página." };
+  }
+
+  await prisma.auditoria.create({
+    data: {
+      modulo: "Financeiro",
+      acao: voltouAoNormal ? "Adiamento de conta fixa desfeito" : "Conta fixa adiada",
+      entidade: "Lancamento",
+      entidadeId: String(id),
+      usuario: usuario.email,
+      detalhes: `${existente.descricao}: vencimento normal ${diaFormatadoBr(normal)}, agora ${diaFormatadoBr(vencimento)}.`,
+    },
+  });
+
+  revalidar();
+  return {
+    ok: true,
+    mensagem: voltouAoNormal
+      ? `${existente.descricao} voltou para o vencimento normal (${diaFormatadoBr(vencimento)}).`
+      : `${existente.descricao} adiada para ${diaFormatadoBr(vencimento)}.`,
+  };
 }

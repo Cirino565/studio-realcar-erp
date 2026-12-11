@@ -276,6 +276,9 @@ model Lancamento {
   contaFixa                ContaFixa? @relation(fields: [contaFixaId], references: [id], onDelete: SetNull)
   competencia              String?
   vencimento               DateTime?
+  // Parcela de conta fixa adiada: o vencimento normal daquele mes (o novo fica em
+  // "vencimento"). Vazio = nao foi adiada. A regra da conta fixa nao muda.
+  vencimentoOriginal       DateTime?
 
   // Gasto de anuncio lancado sozinho, um por campanha por dia (ex.:
   // "gads:3:2026-10-14"). Serve para atualizar o mesmo dia sem duplicar.
