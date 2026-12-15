@@ -13,8 +13,8 @@ import { chaveTelefone, formatarTelefoneNacional, telefoneValido } from "@/lib/t
  *  - numero novo: cria o lead (origem Instagram Ads) na campanha do anuncio;
  *  - numero que ja e lead ou cliente: NAO duplica, so registra que voltou;
  *  - sem referral (mensagem organica): nada acontece aqui.
- * Nunca responde a cliente (a Meta ja responde no anuncio). Avisa a equipe no
- * celular. Nada aqui pode travar o webhook: qualquer falha vira so log.
+ * Nunca responde a cliente (a Meta ja responde no anuncio). Lead novo nao gera
+ * aviso no celular (so quem ja era lead/cliente e voltou). Nada aqui pode travar o webhook: qualquer falha vira so log.
  */
 
 // Identificador (utm) da campanha do Instagram, usado quando nao da para
@@ -299,11 +299,6 @@ export async function registrarLeadDoAnuncio(corpo: string, numero: string): Pro
       },
     })
     .catch(() => undefined);
-  await enviarPush({
-    titulo: "Novo lead do Instagram",
-    corpo: `Novo lead do Instagram: ${nome}`,
-    url: "/marketing",
-    tag: `lead-anuncio-${criado.id}`,
-  }).catch(() => undefined);
+  // Sem aviso no celular para lead novo (enchia a tela): ele aparece no Funil.
   return `anúncio: lead criado (${nome})${campanha ? ` em ${campanha.nome}` : " sem campanha"}`;
 }
