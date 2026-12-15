@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { origemEhAnuncioPago, ORIGEM_INSTAGRAM_ADS } from "@/lib/atribuicao-campanha";
 import { requirePermission } from "@/lib/auth";
 import { campanhaEhInstagram, interesseDaCampanha } from "@/lib/campanha-instagram";
+import { ajustarValorPrevistoDoLead } from "@/lib/valor-previsto-lead";
 import { prisma } from "@/lib/prisma";
 import { chaveTelefone, formatarTelefoneNacional, telefoneValido } from "@/lib/telefone-chave";
 
@@ -129,6 +130,7 @@ export async function registrarLeadInstagram(dados: {
           ...(semCampanhaOuEsta && !jaPago ? { origem: ORIGEM_INSTAGRAM_ADS } : {}),
         },
       });
+      await ajustarValorPrevistoDoLead(ativo.id, tx);
       await tx.leadInteracao.create({
         data: {
           leadId: ativo.id,
@@ -162,6 +164,7 @@ export async function registrarLeadInstagram(dados: {
           ...(interesse ? { interesse } : {}),
         },
       });
+      await ajustarValorPrevistoDoLead(perdido.id, tx);
       await tx.leadInteracao.create({
         data: {
           leadId: perdido.id,
@@ -195,6 +198,7 @@ export async function registrarLeadInstagram(dados: {
         ultimoContatoEm: agora,
       },
     });
+    await ajustarValorPrevistoDoLead(criado.id, tx);
     await tx.leadInteracao.create({
       data: {
         leadId: criado.id,

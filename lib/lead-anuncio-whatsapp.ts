@@ -1,6 +1,7 @@
 import { ORIGEM_INSTAGRAM_ADS } from "@/lib/atribuicao-campanha";
 import { interesseDaCampanha } from "@/lib/campanha-instagram";
 import { CONTA_META_PERMITIDA, normalizarContaMeta } from "@/lib/gasto-meta-ads";
+import { ajustarValorPrevistoDoLead } from "@/lib/valor-previsto-lead";
 import { prisma } from "@/lib/prisma";
 import { enviarPush } from "@/lib/push";
 import { chaveTelefone, formatarTelefoneNacional, telefoneValido } from "@/lib/telefone-chave";
@@ -278,6 +279,7 @@ export async function registrarLeadDoAnuncio(corpo: string, numero: string): Pro
     },
     select: { id: true },
   });
+  await ajustarValorPrevistoDoLead(criado.id).catch(() => undefined);
   await prisma.leadInteracao.create({
     data: {
       leadId: criado.id,

@@ -509,6 +509,9 @@ model Lead {
   interesse        String?
   etapa            String    @default("Novo")
   valorPrevisto    Float     @default(0)
+  // true = o valor previsto veio sozinho do preco do interesse (pode trocar se o
+  // interesse mudar); false = digitado a mao (nunca e mexido).
+  valorPrevistoAutomatico Boolean @default(false)
   observacoes      String?
   motivoPerda      String?
   ultimoContatoEm  DateTime?

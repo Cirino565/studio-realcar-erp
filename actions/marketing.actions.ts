@@ -4,6 +4,7 @@ import { enviarAgendamentoConfirmado } from "@/lib/agendamento-confirmado";
 import { buscarDisponibilidadeAgenda } from "@/actions/agendamento.actions";
 import { requirePermission } from "@/lib/auth";
 import { aplicarImpostoMetaManuais } from "@/lib/gasto-meta-ads";
+import { ajustarValorPrevistoDoLead } from "@/lib/valor-previsto-lead";
 import { prisma } from "@/lib/prisma";
 import { diaValido, diasEntre, distribuirValor } from "@/lib/gasto-google-ads";
 import { sincronizarSinalNoTx, valorSinalPadrao } from "@/lib/sinal";
@@ -325,6 +326,9 @@ export async function criarLead(dados: CriarLeadInput) {
       },
     });
 
+    // Valor previsto vazio: preco do procedimento de interesse.
+    await ajustarValorPrevistoDoLead(criado.id, tx);
+
     const descricaoCriacao = clienteId
       ? `Lead criado e vinculado ao cliente existente ${clienteExistente?.nome || `#${clienteId}`}, após confirmação manual.`
       : ignorarVinculoTelefone
@@ -374,20 +378,32 @@ export async function atualizarLead(dados: AtualizarLeadInput) {
     );
   }
 
+  const anterior = await prisma.lead.findUnique({
+    where: { id: dados.id },
+    select: { valorPrevisto: true, valorPrevistoAutomatico: true },
+  });
+  const valorNovo = limparNumero(dados.valorPrevisto);
+  // Mudou o valor na mao: passa a ser digitado (nunca mais muda sozinho).
+  const valorDigitado = anterior ? valorNovo !== anterior.valorPrevisto && valorNovo > 0 : true;
+
   const lead = await prisma.$transaction(async (tx) => {
-    const atualizado = await tx.lead.update({
+    await tx.lead.update({
       where: { id: dados.id },
       data: {
         nome: dados.nome.trim(),
         telefone: limparTexto(dados.telefone),
         origem: limparTexto(dados.origem),
         interesse: limparTexto(dados.interesse),
-        valorPrevisto: limparNumero(dados.valorPrevisto),
+        valorPrevisto: valorNovo,
+        ...(valorDigitado || valorNovo <= 0 ? { valorPrevistoAutomatico: false } : {}),
         observacoes: limparTexto(dados.observacoes),
         campanhaId: dados.campanhaId || null,
         codigoAtendimento: normalizarCodigoAtendimento(dados.codigoAtendimento),
       },
     });
+    // Interesse trocado com valor automatico (ou valor vazio): preco do novo interesse.
+    await ajustarValorPrevistoDoLead(dados.id, tx);
+    const atualizado = await tx.lead.findUniqueOrThrow({ where: { id: dados.id } });
 
     await tx.leadInteracao.create({
       data: {
