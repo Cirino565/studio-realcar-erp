@@ -8,6 +8,7 @@ import {
   calcularTaxaRecebimento,
   resolverContextoFinanceiroVenda,
 } from "@/lib/financeiro";
+import { aplicarImpostoMetaManuais } from "@/lib/gasto-meta-ads";
 import { prisma } from "@/lib/prisma";
 
 type NovoLancamento = {
@@ -100,6 +101,11 @@ export async function criarLancamento(dados: NovoLancamento) {
       },
     });
   });
+
+  // Gasto numa campanha da Meta: soma os impostos da Meta ao valor do anuncio.
+  if (dados.tipo === "SAIDA" && dados.campanhaId) {
+    await aplicarImpostoMetaManuais({ campanhaId: dados.campanhaId }).catch(() => undefined);
+  }
 
   revalidarFinanceiro(dados.clienteId);
 }

@@ -3,6 +3,7 @@
 import { enviarAgendamentoConfirmado } from "@/lib/agendamento-confirmado";
 import { buscarDisponibilidadeAgenda } from "@/actions/agendamento.actions";
 import { requirePermission } from "@/lib/auth";
+import { aplicarImpostoMetaManuais } from "@/lib/gasto-meta-ads";
 import { prisma } from "@/lib/prisma";
 import { diaValido, diasEntre, distribuirValor } from "@/lib/gasto-google-ads";
 import { sincronizarSinalNoTx, valorSinalPadrao } from "@/lib/sinal";
@@ -1413,6 +1414,8 @@ export async function registrarCustoCampanha(dados: {
       },
     });
 
+    // Campanha da Meta: soma os impostos da Meta ao valor do anuncio.
+    await aplicarImpostoMetaManuais({ campanhaId: campanha.id }).catch(() => undefined);
     revalidatePath("/marketing");
     revalidatePath("/financeiro");
     revalidatePath("/gestao");
@@ -1447,6 +1450,8 @@ export async function registrarCustoCampanha(dados: {
       detalhes: `${campanha.nome}. R$ ${valor.toFixed(2)}.`,
     },
   });
+  // Campanha da Meta: soma os impostos da Meta ao valor do anuncio.
+  await aplicarImpostoMetaManuais({ campanhaId: campanha.id }).catch(() => undefined);
 
   revalidatePath("/marketing");
   revalidatePath("/financeiro");

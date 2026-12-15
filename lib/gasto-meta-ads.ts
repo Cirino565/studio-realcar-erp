@@ -1,3 +1,4 @@
+import { campanhaEhInstagram } from "@/lib/campanha-instagram";
 import { prisma } from "@/lib/prisma";
 import { dataDoDia, diaDe, diaFormatado, diaValido, somarDias } from "@/lib/gasto-google-ads";
 
@@ -399,6 +400,71 @@ export async function aplicarGastoMeta(): Promise<ResultadoGastoMeta> {
     }
   }
 
+  return resultado;
+}
+
+/**
+ * Gastos da Meta lancados A MAO (ex.: novembro/2026, ou "Lancar custo" numa
+ * campanha do Instagram): o valor digitado e o do anuncio, sem os impostos da
+ * Meta. Soma o imposto com a mesma regra do automatico. Nunca duplica: guarda
+ * a parte do imposto (impostoIncluido) e, se o percentual mudar, recalcula a
+ * partir do valor do anuncio. Google Ads e outros canais nao sao tocados.
+ */
+export async function aplicarImpostoMetaManuais(opcoes: { campanhaId?: number } = {}) {
+  const resultado = { atualizados: 0 };
+  const campanhas = await prisma.campanhaMarketing.findMany({
+    where: opcoes.campanhaId ? { id: opcoes.campanhaId } : undefined,
+    select: { id: true, nome: true, canal: true, metaCampanhaId: true },
+  });
+  const idsMeta = campanhas
+    .filter((campanha) => campanha.metaCampanhaId || campanhaEhInstagram(campanha))
+    .map((campanha) => campanha.id);
+  if (idsMeta.length === 0) return resultado;
+
+  const percentual = await percentualImpostoMeta();
+  const manuais = await prisma.lancamento.findMany({
+    where: {
+      campanhaId: { in: idsMeta },
+      tipo: "SAIDA",
+      chaveGasto: null,
+      statusPagamento: { not: "Cancelado" },
+    },
+    select: { id: true, valor: true, impostoIncluido: true, observacoes: true },
+  });
+
+  for (const item of manuais) {
+    const base = item.impostoIncluido != null ? item.valor - item.impostoIncluido : item.valor;
+    if (base <= 0) continue;
+    const { imposto, total } = custoComImposto(base, percentual);
+    if (item.impostoIncluido === imposto && item.valor === total) continue;
+    const aviso = "Valor com os impostos da Meta somados (o valor lançado era o do anúncio).";
+    await prisma.lancamento.update({
+      where: { id: item.id },
+      data: {
+        valor: total,
+        valorLiquido: total,
+        impostoIncluido: imposto,
+        observacoes: item.observacoes?.includes(aviso)
+          ? item.observacoes
+          : [item.observacoes, aviso].filter(Boolean).join(" "),
+      },
+    });
+    resultado.atualizados += 1;
+  }
+
+  if (resultado.atualizados > 0) {
+    await prisma.auditoria
+      .create({
+        data: {
+          modulo: "Financeiro",
+          acao: "Impostos da Meta nos gastos lançados à mão",
+          entidade: "Lancamento",
+          usuario: "Sistema",
+          detalhes: `${resultado.atualizados} lançamento(s) de gasto da Meta atualizados com ${percentual}% de impostos.`,
+        },
+      })
+      .catch(() => undefined);
+  }
   return resultado;
 }
 

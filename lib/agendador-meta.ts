@@ -1,4 +1,9 @@
-import { aplicarGastoMeta, buscaMetaConfigurada, sincronizarGastoMeta } from "@/lib/gasto-meta-ads";
+import {
+  aplicarGastoMeta,
+  aplicarImpostoMetaManuais,
+  buscaMetaConfigurada,
+  sincronizarGastoMeta,
+} from "@/lib/gasto-meta-ads";
 
 // Busca o gasto da Meta uma vez por dia (depois das 6h). Confere de hora em
 // hora se ja buscou; sem a chave no Railway nem consulta o banco.
@@ -15,7 +20,22 @@ export function iniciarAgendadorMeta() {
   let rodando = false;
   let aplicouNaSubida = false;
   async function rodada() {
-    if (rodando || !buscaMetaConfigurada()) return;
+    if (rodando) return;
+    // Ao subir (uma vez): soma os impostos da Meta nos gastos lancados a mao.
+    if (!aplicouNaSubida) {
+      try {
+        const manuais = await aplicarImpostoMetaManuais();
+        if (manuais.atualizados) {
+          console.log(`[meta-ads] impostos somados em ${manuais.atualizados} gasto(s) lançado(s) à mão`);
+        }
+      } catch (erro) {
+        console.error("[meta-ads] impostos nos gastos manuais", erro);
+      }
+    }
+    if (!buscaMetaConfigurada()) {
+      aplicouNaSubida = true;
+      return;
+    }
     rodando = true;
     try {
       // Ao subir: refaz os lancamentos ja guardados (ex.: imposto da Meta
