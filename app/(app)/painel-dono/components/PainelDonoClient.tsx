@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import AvisoMetaAds from "./AvisoMetaAds";
 import type { AvisoMeta } from "@/lib/gasto-meta-ads";
+import { GRUPOS_ORIGEM, NOMES_ORIGEM } from "@/lib/taxa-retorno-nomes";
+import type { RetornoProcedimento } from "@/lib/taxa-retorno";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, ChevronDown, Clock3 } from "lucide-react";
 
@@ -387,11 +389,13 @@ export default function PainelDonoClient({
   mes,
   falhasWhatsapp = [],
   avisoMeta = null,
+  taxaRetorno = [],
 }: {
   dados: PainelDono;
   mes?: ComoEstaOMes | null;
   falhasWhatsapp?: FalhaWhatsapp[];
   avisoMeta?: AvisoMeta | null;
+  taxaRetorno?: RetornoProcedimento[];
 }) {
   const [detalhe, setDetalhe] = useState<Detalhe | null>(null);
   const abrir: AbrirDetalhe = setDetalhe;
@@ -625,7 +629,53 @@ export default function PainelDonoClient({
         </p>
       </Bloco>
 
+      <TaxaRetornoBloco itens={taxaRetorno} />
+
       {detalhe ? <DetalheModal detalhe={detalhe} onClose={() => setDetalhe(null)} /> : null}
     </div>
+  );
+}
+
+/* ------------------------------------------------------ taxa de retorno */
+
+function TaxaRetornoBloco({ itens }: { itens: RetornoProcedimento[] }) {
+  if (itens.length === 0) return null;
+  const deviam = itens.reduce((soma, item) => soma + item.total.deviam, 0);
+  const voltaram = itens.reduce((soma, item) => soma + item.total.voltaram, 0);
+  return (
+    <Bloco
+      titulo="Quem voltou para fazer de novo"
+      resumo={`${deviam} já deviam ter voltado · ${voltaram} voltaram · ${deviam - voltaram} não`}
+      descricao="Desde o começo do sistema. Conta quem fez o procedimento pela primeira vez há mais tempo que o prazo de retorno (Configurações > procedimentos) e se fez de novo depois. Retorno gratuito não conta. Separado pela origem da cliente."
+    >
+      <div className="space-y-3">
+        {itens.map((item) => (
+          <div key={item.procedimento} className="rounded-2xl border border-slate-200 p-3">
+            <p className="text-sm font-bold text-slate-900">
+              {item.procedimento} <span className="font-normal text-slate-500">· prazo {item.prazoDias} dias</span>
+            </p>
+            <p className="mt-1 text-sm text-slate-700">
+              <strong>{item.total.deviam}</strong> já deviam ter voltado ·{" "}
+              <strong className="text-emerald-700">{item.total.voltaram} voltaram</strong> ·{" "}
+              <strong className="text-rose-700">{item.total.naoVoltaram} não</strong>
+            </p>
+            <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+              {GRUPOS_ORIGEM.filter((grupo) => item.porOrigem[grupo].deviam > 0).map((grupo) => {
+                const contagem = item.porOrigem[grupo];
+                return (
+                  <div key={grupo} className="rounded-xl bg-slate-50 px-2.5 py-1.5 text-xs text-slate-600">
+                    <p className="font-semibold text-slate-800">{NOMES_ORIGEM[grupo]}</p>
+                    <p>
+                      {contagem.deviam} deviam · <span className="font-semibold text-emerald-700">{contagem.voltaram} voltaram</span> ·{" "}
+                      <span className="font-semibold text-rose-700">{contagem.naoVoltaram} não</span>
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </Bloco>
   );
 }
