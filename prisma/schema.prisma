@@ -1133,3 +1133,24 @@ model WhatsappEvento {
 
   @@index([createdAt])
 }
+// Contato que chamou no WhatsApp sem anuncio e sem codigo, com numero que nao
+// existe no CRM. Fica em "Novos contatos (confirmar)" no Pipeline ate alguem
+// dizer se e cliente/lead (vira lead) ou nao (fica IGNORADO: nao aparece mais).
+// A lista de IGNORADOS e editavel em Configuracoes.
+model ContatoWhatsapp {
+  id                 Int      @id @default(autoincrement())
+  // DDD + 8 ultimos digitos (mesma chave usada para achar duplicados).
+  chave              String   @unique
+  telefone           String
+  nome               String
+  // PENDENTE | IGNORADO | VIROU_LEAD
+  status             String   @default("PENDENTE")
+  mensagens          Int      @default(1)
+  primeiraMensagemEm DateTime @default(now())
+  ultimaMensagemEm   DateTime @default(now())
+  leadId             Int?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([status])
+}

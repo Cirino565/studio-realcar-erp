@@ -61,7 +61,7 @@ function acharReferral(no: unknown, profundidade = 0): Record<string, unknown> |
 }
 
 /** Nome do perfil do WhatsApp (contacts[].profile.name ou parecido). */
-function acharNomePerfil(no: unknown, profundidade = 0): string {
+export function acharNomePerfil(no: unknown, profundidade = 0): string {
   if (!no || typeof no !== "object" || profundidade > 8) return "";
   if (Array.isArray(no)) {
     for (const item of no) {
@@ -114,11 +114,49 @@ export function lerReferralDoAviso(corpo: string): { referral: ReferralAnuncio; 
 }
 
 /** Numero do WhatsApp -> "(11) 91234-5678". Celular sem o 9 (formato antigo do WhatsApp) ganha o 9. */
-function telefoneDoWhatsapp(numero: string) {
+export function telefoneDoWhatsapp(numero: string) {
   let digitos = numero.replace(/\D/g, "");
   if (digitos.length >= 12 && digitos.startsWith("55")) digitos = digitos.slice(2);
   if (digitos.length === 10 && /[6-9]/.test(digitos[2])) digitos = `${digitos.slice(0, 2)}9${digitos.slice(2)}`;
   return formatarTelefoneNacional(digitos);
+}
+
+/** Nome do perfil de quem mandou a mensagem (vazio se nao vier). */
+export function nomePerfilDoAviso(corpo: string) {
+  try {
+    return acharNomePerfil(JSON.parse(corpo)).slice(0, 120);
+  } catch {
+    return "";
+  }
+}
+
+/** Numero do WhatsApp e brasileiro (55 + DDD + numero)? */
+export function numeroBrasileiro(numero: string) {
+  const digitos = numero.replace(/\D/g, "");
+  return digitos.startsWith("55") && (digitos.length === 12 || digitos.length === 13) && telefoneValido(numero);
+}
+
+/** Lead (o aberto, senao o mais recente) e cliente com este telefone. Leve: filtra pelo final. */
+export async function acharPorTelefone(numero: string) {
+  const chave = chaveTelefone(numero);
+  const final4 = chave.slice(-4);
+  const [leads, clientes] = await Promise.all([
+    prisma.lead.findMany({
+      where: { telefone: { endsWith: final4 } },
+      select: { id: true, nome: true, telefone: true, etapa: true },
+      orderBy: { updatedAt: "desc" },
+    }),
+    prisma.cliente.findMany({
+      where: { OR: [{ telefone: { endsWith: final4 } }, { whatsapp: { endsWith: final4 } }] },
+      select: { id: true, nome: true, telefone: true, whatsapp: true },
+    }),
+  ]);
+  const doNumero = leads.filter((lead) => chaveTelefone(lead.telefone) === chave);
+  const lead =
+    doNumero.find((item) => item.etapa !== "Convertido" && item.etapa !== "Perdido") ?? doNumero[0] ?? null;
+  const cliente =
+    clientes.find((item) => chaveTelefone(item.telefone) === chave || chaveTelefone(item.whatsapp) === chave) ?? null;
+  return { chave, lead, cliente };
 }
 
 /** Campanha do CRM do anuncio: pergunta a Meta de qual campanha e o anuncio (so a conta do Studio). */

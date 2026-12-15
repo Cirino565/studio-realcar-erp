@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { enviarPush } from "@/lib/push";
 import { registrarLeadDoAnuncio } from "@/lib/lead-anuncio-whatsapp";
+import { registrarContatoWhatsapp } from "@/lib/contato-whatsapp";
 import { finalTelefone } from "@/lib/whatsapp-api";
 
 // Respostas das clientes aos botoes da confirmacao (Confirmo / Preciso remarcar)
@@ -142,10 +143,16 @@ export async function processarEventoWhatsapp(corpo: string) {
       // vira lead sozinho (sem responder nada a pessoa).
       try {
         const doAnuncio = await registrarLeadDoAnuncio(corpo, telefone);
-        if (doAnuncio) acao = doAnuncio;
+        if (doAnuncio) {
+          acao = doAnuncio;
+        } else {
+          // Sem anuncio do Instagram: codigo do Google (landing page) ou organico.
+          const contato = await registrarContatoWhatsapp(corpo, telefone);
+          if (contato) acao = contato;
+        }
       } catch (erro) {
-        console.error("[whatsapp] erro ao criar lead do anúncio", erro);
-        acao = "anúncio: erro ao criar lead";
+        console.error("[whatsapp] erro ao criar lead do WhatsApp", erro);
+        acao = "contato: erro ao criar lead";
       }
     }
   }

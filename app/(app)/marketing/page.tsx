@@ -422,12 +422,23 @@ export default async function MarketingPage() {
     select: { reativacaoDiasEsfriar: true, sinalPadrao: true },
   });
 
+  // Chamaram no WhatsApp sem anuncio, numero novo: aguardando confirmar.
+  const contatosParaConfirmar = await prisma.contatoWhatsapp
+    .findMany({
+      where: { status: "PENDENTE" },
+      orderBy: { ultimaMensagemEm: "desc" },
+      take: 50,
+      select: { id: true, nome: true, telefone: true, mensagens: true, ultimaMensagemEm: true },
+    })
+    .catch(() => []);
+
   return (
     <MarketingClient
       diasEsfriarReativacao={configReativacao?.reativacaoDiasEsfriar ?? 7}
       sinalPadrao={valorSinalPadrao(configReativacao?.sinalPadrao)}
       leads={leads}
       vinculosClique={calcularVinculosClique(leads)}
+      contatosParaConfirmar={contatosParaConfirmar}
       campanhas={campanhas}
       procedimentosInteresse={procedimentosInteresse}
       clientes={clientes}

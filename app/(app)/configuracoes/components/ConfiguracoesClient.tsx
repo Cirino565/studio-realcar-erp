@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import NumerosIgnorados, { type NumeroIgnoradoView } from "./NumerosIgnorados";
 import type * as React from "react";
 import { useMemo, useState, useTransition } from "react";
 import {
@@ -69,6 +70,7 @@ type Props = {
   usosServicos?: Record<number, number>;
   anamneseModelos: AnamneseModeloView[];
   motivosPerda: CadastroAuxiliarView[];
+  numerosIgnorados?: NumeroIgnoradoView[];
 };
 
 type FieldProps = {
@@ -1080,6 +1082,7 @@ export default function ConfiguracoesClient({
   usosServicos = {},
   anamneseModelos,
   motivosPerda,
+  numerosIgnorados = [],
 }: Props) {
   const [activeTab, setActiveTab] = useState<ConfiguracoesTab>("clinica");
   const [form, setForm] = useState<SalvarConfiguracaoInput>(() =>
@@ -1898,6 +1901,8 @@ export default function ConfiguracoesClient({
                   onDelete={excluirMotivoPerda}
                   onReativar={(id) => reativarCadastroAuxiliar("motivo", id)}
                 />
+
+                <NumerosIgnorados itens={numerosIgnorados} />
 
                 <ServicosList
                   items={servicos}

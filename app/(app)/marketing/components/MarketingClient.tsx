@@ -39,6 +39,7 @@ import {
 
 import { buscarDisponibilidadeAgenda } from "@/actions/agendamento.actions";
 import { registrarLeadInstagram, type ResultadoLeadInstagram } from "@/actions/lead-instagram.actions";
+import { confirmarContatoWhatsapp, descartarContatoWhatsapp } from "@/actions/contato-whatsapp.actions";
 import { marcarUltimaMensagemPerdidos } from "@/actions/reativacao-perdidos.actions";
 import { campanhaEhInstagram } from "@/lib/campanha-instagram";
 import type { VinculoDoLead } from "@/lib/vinculo-clique";
@@ -129,6 +130,8 @@ type Props = {
   podeGerenciarAgenda: boolean;
   // Contato sem codigo com clique provavel do anuncio, e leads do mesmo clique.
   vinculosClique?: Record<number, VinculoDoLead>;
+  /** Chamaram no WhatsApp sem anuncio, numero novo: confirmar se e cliente/lead. */
+  contatosParaConfirmar?: ContatoParaConfirmar[];
 };
 
 export type MotivoPerdaOption = {
@@ -136,6 +139,14 @@ export type MotivoPerdaOption = {
   nome: string;
   descricao: string | null;
   naoChamou: boolean;
+};
+
+export type ContatoParaConfirmar = {
+  id: number;
+  nome: string;
+  telefone: string;
+  mensagens: number;
+  ultimaMensagemEm: Date | string;
 };
 
 type TabKey = "pipeline" | "campanhas" | "mensagens";
@@ -565,6 +576,7 @@ export default function MarketingClient({
   podeGerenciarMarketing,
   podeGerenciarAgenda,
   vinculosClique = {},
+  contatosParaConfirmar = [],
 }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -1570,6 +1582,48 @@ export default function MarketingClient({
             </button>
           ))}
         </section>
+
+        {tab === "pipeline" && contatosParaConfirmar.length > 0 ? (
+          <section className="rounded-3xl border border-sky-300/30 bg-sky-400/10 p-3">
+            <h2 className="text-sm font-bold text-sky-100">
+              Novos contatos (confirmar) · {contatosParaConfirmar.length}
+            </h2>
+            <p className="mt-0.5 text-xs text-sky-200/80">
+              Chamaram no WhatsApp sem anúncio e o número não está no CRM. Não entram nos números até confirmar.
+            </p>
+            <ul className="mt-2 grid gap-2">
+              {contatosParaConfirmar.map((contato) => (
+                <li key={contato.id} className="grid gap-2 rounded-2xl border border-white/[0.10] bg-white/[0.05] p-3 sm:grid-cols-[1fr_auto] sm:items-center">
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-semibold text-white">{contato.nome}</p>
+                    <p className="text-xs text-slate-400">
+                      {contato.telefone} · chamou em {formatarDataHora(contato.ultimaMensagemEm)}
+                      {contato.mensagens > 1 ? ` · ${contato.mensagens} mensagens` : ""}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={isPending || !podeGerenciarMarketing}
+                      onClick={() => executar(async () => { await confirmarContatoWhatsapp(contato.id); })}
+                      className="h-10 flex-1 rounded-xl bg-emerald-600 px-3 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-60 sm:flex-none"
+                    >
+                      É cliente/lead
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isPending || !podeGerenciarMarketing}
+                      onClick={() => executar(async () => { await descartarContatoWhatsapp(contato.id); })}
+                      className="h-10 flex-1 rounded-xl border border-white/[0.15] px-3 text-sm font-semibold text-slate-200 hover:bg-white/[0.08] disabled:opacity-60 sm:flex-none"
+                    >
+                      Não é cliente
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
 
         {tab === "pipeline" ? (() => {
           // Contatos que chegaram sem codigo mas tem clique provavel, e leads repetidos do mesmo clique.

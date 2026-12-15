@@ -88,6 +88,16 @@ export default async function ConfiguracoesPage() {
     ]),
   );
 
+  // Numeros do WhatsApp que nao viram "Novo contato (confirmar)".
+  const numerosIgnorados = await prisma.contatoWhatsapp
+    .findMany({
+      where: { status: "IGNORADO" },
+      orderBy: { updatedAt: "desc" },
+      take: 300,
+      select: { id: true, nome: true, telefone: true },
+    })
+    .catch(() => []);
+
   return (
     <ConfiguracoesClient
       configuracao={configuracao ?? buildDefaultConfiguracao()}
@@ -97,6 +107,7 @@ export default async function ConfiguracoesPage() {
       usosServicos={usosServicos}
       anamneseModelos={anamneseModelos}
       motivosPerda={motivosPerda}
+      numerosIgnorados={numerosIgnorados}
     />
   );
 }
