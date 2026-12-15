@@ -3,7 +3,8 @@ import { prisma } from "@/lib/prisma";
 /**
  * Taxa de retorno por procedimento (Painel do Dono).
  *
- * Para cada procedimento com prazo de retorno (Configuracoes > servicos):
+ * Para cada procedimento com prazo para considerar retorno (Configuracoes >
+ * servicos; vazio = o prazo do lembrete):
  * olha a PRIMEIRA vez que cada cliente fez aquele procedimento. Se ja passou o
  * prazo desde essa primeira vez, a cliente "ja devia ter voltado". Voltou =
  * fez o mesmo procedimento de novo depois (atendimento concluido). Retorno
@@ -41,13 +42,15 @@ export function grupoDaOrigem(origem?: string | null): GrupoOrigem {
 const vazio = (): ContagemRetorno => ({ deviam: 0, voltaram: 0, naoVoltaram: 0 });
 
 export function calcularTaxaRetorno(
-  procedimentos: { nome: string; intervaloRetornoDias: number | null }[],
+  procedimentos: { nome: string; intervaloRetornoDias: number | null; prazoConsiderarRetornoDias?: number | null }[],
   atendimentos: { clienteId: number; procedimento: string | null; data: Date; origem: string | null }[],
   agora: Date = new Date(),
 ): RetornoProcedimento[] {
   const prazos = new Map<string, number>();
   for (const item of procedimentos) {
-    if (item.intervaloRetornoDias && item.intervaloRetornoDias > 0) prazos.set(item.nome.trim(), item.intervaloRetornoDias);
+    // Prazo proprio para medir; vazio = o mesmo do lembrete.
+    const prazo = item.prazoConsiderarRetornoDias || item.intervaloRetornoDias;
+    if (prazo && prazo > 0) prazos.set(item.nome.trim(), prazo);
   }
 
   // procedimento -> cliente -> { primeira, voltou, origem }
@@ -90,8 +93,8 @@ export function calcularTaxaRetorno(
 export async function obterTaxaRetorno(agora: Date = new Date()): Promise<RetornoProcedimento[]> {
   try {
     const procedimentos = await prisma.procedimentoServico.findMany({
-      where: { intervaloRetornoDias: { gt: 0 } },
-      select: { nome: true, intervaloRetornoDias: true },
+      where: { OR: [{ intervaloRetornoDias: { gt: 0 } }, { prazoConsiderarRetornoDias: { gt: 0 } }] },
+      select: { nome: true, intervaloRetornoDias: true, prazoConsiderarRetornoDias: true },
     });
     if (procedimentos.length === 0) return [];
     const atendimentos = await prisma.agendamento.findMany({

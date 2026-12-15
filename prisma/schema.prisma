@@ -117,9 +117,12 @@ model ProcedimentoServico {
   categoria     String?
   descricao     String?
   duracaoPadrao Int      @default(60)
-  // De quantos em quantos dias este procedimento deve ser repetido.
-  // Em branco (null) = nao gera lembrete de retorno.
+  // "Enviar lembrete apos (dias)": quando a cliente e chamada de volta
+  // (Retornos / Saudade de voce). Em branco (null) = nao gera lembrete de retorno.
   intervaloRetornoDias Int?
+  // "Prazo para considerar retorno (dias)": so para medir no Painel do Dono
+  // quem voltou. Em branco = usa o do lembrete.
+  prazoConsiderarRetornoDias Int?
   valorPadrao   Float    @default(0)
   custoPadrao   Float    @default(0)
   status        String   @default("Ativo")

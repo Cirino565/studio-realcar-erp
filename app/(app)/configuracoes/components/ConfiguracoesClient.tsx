@@ -592,6 +592,9 @@ function ServicoCardEditor({
   const [intervaloRetorno, setIntervaloRetorno] = useState(
     item.intervaloRetornoDias ? String(item.intervaloRetornoDias) : "",
   );
+  const [prazoConsiderar, setPrazoConsiderar] = useState(
+    item.prazoConsiderarRetornoDias ? String(item.prazoConsiderarRetornoDias) : "",
+  );
   const [valor, setValor] = useState(currencyFromNumber(item.valorPadrao));
   const [custo, setCusto] = useState(currencyFromNumber(item.custoPadrao));
   const [salvo, setSalvo] = useState(false);
@@ -615,6 +618,7 @@ function ServicoCardEditor({
         intervaloRetornoDias: intervaloRetorno.trim()
           ? Number(intervaloRetorno)
           : null,
+        prazoConsiderarRetornoDias: prazoConsiderar.trim() ? Number(prazoConsiderar) : null,
         valorPadrao: valorNumero,
         custoPadrao: custoNumero,
         status: item.status,
@@ -731,7 +735,7 @@ function ServicoCardEditor({
 
         <label className="space-y-1.5">
           <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            Lembrar retorno após
+            Enviar lembrete após
           </span>
           <div className="flex h-11 items-center overflow-hidden rounded-2xl border border-white/[0.10] bg-white/[0.06]">
             <input
@@ -748,7 +752,30 @@ function ServicoCardEditor({
             </span>
           </div>
           <span className="block text-[11px] leading-4 text-slate-500">
-            Deixe vazio se este procedimento não precisa de retorno.
+            Quando a cliente é chamada de volta pelo WhatsApp. Vazio = não chama.
+          </span>
+        </label>
+
+        <label className="space-y-1.5">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            Prazo para considerar retorno
+          </span>
+          <div className="flex h-11 items-center overflow-hidden rounded-2xl border border-white/[0.10] bg-white/[0.06]">
+            <input
+              type="number"
+              min={0}
+              max={3650}
+              value={prazoConsiderar}
+              onChange={(event) => setPrazoConsiderar(event.target.value)}
+              placeholder={intervaloRetorno.trim() ? intervaloRetorno.trim() : "Ex: 90"}
+              className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm text-white outline-none"
+            />
+            <span className="border-l border-white/[0.10] px-3 text-sm font-semibold text-slate-300">
+              dias
+            </span>
+          </div>
+          <span className="block text-[11px] leading-4 text-slate-500">
+            Só para medir no Painel do Dono quem voltou. Vazio = usa o do lembrete.
           </span>
         </label>
       </div>

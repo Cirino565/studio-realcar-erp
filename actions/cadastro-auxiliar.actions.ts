@@ -398,6 +398,8 @@ export type ProcedimentoServicoInput = {
   // De quantos em quantos dias este procedimento deve ser repetido.
   // Vazio = nao gera lembrete de retorno.
   intervaloRetornoDias?: number | null;
+  // So para o Painel do Dono (quem voltou). Vazio = usa o do lembrete.
+  prazoConsiderarRetornoDias?: number | null;
   valorPadrao?: number;
   custoPadrao?: number;
   status?: string;
@@ -453,6 +455,9 @@ export async function atualizarProcedimentoServico(dados: ProcedimentoServicoInp
         descricao: toNullableText(dados.descricao),
         duracaoPadrao: toSafeOrder(dados.duracaoPadrao) || 60,
         intervaloRetornoDias: toIntervaloRetorno(dados.intervaloRetornoDias),
+        ...(dados.prazoConsiderarRetornoDias !== undefined
+          ? { prazoConsiderarRetornoDias: toIntervaloRetorno(dados.prazoConsiderarRetornoDias) }
+          : {}),
         valorPadrao: Number.isFinite(dados.valorPadrao) ? Number(dados.valorPadrao) : 0,
         custoPadrao: Number.isFinite(dados.custoPadrao) ? Math.max(0, Number(dados.custoPadrao)) : 0,
         status: dados.status || "Ativo",

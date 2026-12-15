@@ -56,6 +56,7 @@ export type ProcedimentoServicoView = {
   descricao: string | null;
   duracaoPadrao: number;
   intervaloRetornoDias: number | null;
+  prazoConsiderarRetornoDias?: number | null;
   valorPadrao: number;
   custoPadrao: number;
   status: string;
