@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 
 import { prisma } from "@/lib/prisma";
 import { enviarPush } from "@/lib/push";
+import { registrarLeadDoAnuncio } from "@/lib/lead-anuncio-whatsapp";
 import { finalTelefone } from "@/lib/whatsapp-api";
 
 // Respostas das clientes aos botoes da confirmacao (Confirmo / Preciso remarcar)
@@ -135,6 +136,16 @@ export async function processarEventoWhatsapp(corpo: string) {
               : await pedirRemarcacao(agendamento);
       } else {
         acao = `${pedido.toLowerCase()}: agendamento não encontrado`;
+      }
+    } else if (telefone) {
+      // Primeira mensagem de quem tocou no anuncio "clique para o WhatsApp":
+      // vira lead sozinho (sem responder nada a pessoa).
+      try {
+        const doAnuncio = await registrarLeadDoAnuncio(corpo, telefone);
+        if (doAnuncio) acao = doAnuncio;
+      } catch (erro) {
+        console.error("[whatsapp] erro ao criar lead do anúncio", erro);
+        acao = "anúncio: erro ao criar lead";
       }
     }
   }
