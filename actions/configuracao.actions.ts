@@ -2,6 +2,7 @@
 
 import { requirePermission } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
+import { aplicarGastoMeta, IMPOSTO_META_PADRAO, percentualImpostoValido } from "@/lib/gasto-meta-ads";
 import { prisma } from "@/lib/prisma";
 
 export type SalvarConfiguracaoInput = {
@@ -27,6 +28,8 @@ export type SalvarConfiguracaoInput = {
   antecedenciaLembrete: number;
   toleranciaAtraso: number;
   sinalPadrao?: number;
+  // Impostos da Meta sobre anuncios (%), ex.: 12,15.
+  metaImpostoPercentual?: number | string;
   moeda: string;
   timezone: string;
   logoUrl?: string;
@@ -85,6 +88,9 @@ export async function salvarConfiguracaoClinica(dados: SalvarConfiguracaoInput) 
       Number.isFinite(Number(dados.sinalPadrao)) && Number(dados.sinalPadrao) > 0
         ? Math.round(Number(dados.sinalPadrao) * 100) / 100
         : 30,
+    metaImpostoPercentual: percentualImpostoValido(
+      String(dados.metaImpostoPercentual ?? IMPOSTO_META_PADRAO).replace(",", "."),
+    ),
     moeda: dados.moeda.trim() || "BRL",
     timezone: dados.timezone.trim() || "America/Sao_Paulo",
     logoUrl: toNullableText(dados.logoUrl),
@@ -101,6 +107,13 @@ export async function salvarConfiguracaoClinica(dados: SalvarConfiguracaoInput) 
     await prisma.configuracaoClinica.update({ where: { id: existente.id }, data: payload });
   } else {
     await prisma.configuracaoClinica.create({ data: payload });
+  }
+
+  // Imposto da Meta mudou: refaz o custo real dos dias ja lancados (sem duplicar).
+  if ((existente?.metaImpostoPercentual ?? IMPOSTO_META_PADRAO) !== payload.metaImpostoPercentual) {
+    await aplicarGastoMeta().catch((erro) => console.error("[meta-ads] reaplicar imposto", erro));
+    revalidatePath("/financeiro");
+    revalidatePath("/painel-dono");
   }
 
   await prisma.auditoria.create({

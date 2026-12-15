@@ -22,6 +22,7 @@ export type ConfiguracaoClinicaView = {
   antecedenciaLembrete: number;
   toleranciaAtraso: number;
   sinalPadrao: number;
+  metaImpostoPercentual?: number;
   moeda: string;
   timezone: string;
   logoUrl: string | null;

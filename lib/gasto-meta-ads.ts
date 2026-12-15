@@ -266,6 +266,28 @@ async function contaPrincipalId() {
 
 export type ResultadoGastoMeta = { criados: number; atualizados: number; removidos: number; semConta: boolean };
 
+export const IMPOSTO_META_PADRAO = 12.15;
+
+/** Percentual de impostos da Meta (Configuracoes). Fora de 0 a 50: usa o padrao. */
+export function percentualImpostoValido(valor: unknown) {
+  const numero = Number(valor);
+  return Number.isFinite(numero) && numero >= 0 && numero < 50 ? numero : IMPOSTO_META_PADRAO;
+}
+
+/** Gasto da API (sem impostos) -> custo real com impostos, e a parte do imposto. */
+export function custoComImposto(gasto: number, percentual: number) {
+  const anuncio = Math.round(gasto * 100) / 100;
+  const total = Math.round((anuncio / (1 - percentual / 100)) * 100) / 100;
+  return { anuncio, imposto: Math.round((total - anuncio) * 100) / 100, total };
+}
+
+async function percentualImpostoMeta() {
+  const configuracao = await prisma.configuracaoClinica
+    .findFirst({ select: { metaImpostoPercentual: true } })
+    .catch(() => null);
+  return percentualImpostoValido(configuracao?.metaImpostoPercentual ?? IMPOSTO_META_PADRAO);
+}
+
 /**
  * Lanca (ou atualiza) uma saida paga por dia para cada campanha ligada a Meta,
  * de 01/12/2026 em diante. Nunca duplica (chave unica por campanha + dia).
@@ -297,6 +319,7 @@ export async function aplicarGastoMeta(): Promise<ResultadoGastoMeta> {
     resultado.semConta = true;
     return resultado;
   }
+  const percentual = await percentualImpostoMeta();
 
   for (const campanha of campanhas) {
     const prefixo = `${PREFIXO_CHAVE}${campanha.id}:`;
@@ -307,7 +330,14 @@ export async function aplicarGastoMeta(): Promise<ResultadoGastoMeta> {
       }),
       prisma.lancamento.findMany({
         where: { chaveGasto: { startsWith: prefixo } },
-        select: { id: true, chaveGasto: true, valor: true, statusPagamento: true, descricao: true },
+        select: {
+          id: true,
+          chaveGasto: true,
+          valor: true,
+          impostoIncluido: true,
+          statusPagamento: true,
+          descricao: true,
+        },
       }),
     ]);
 
@@ -318,15 +348,23 @@ export async function aplicarGastoMeta(): Promise<ResultadoGastoMeta> {
       if (dia.data < INICIO_GASTO_META) continue;
       const chave = `${prefixo}${dia.data}`;
       const existente = porChave.get(chave);
-      const valor = Math.round(dia.custo * 100) / 100;
-      if (valor <= 0) continue;
+      // O gasto da API vem sem os impostos da Meta: o lancamento e o custo real.
+      const { anuncio, imposto, total: valor } = custoComImposto(dia.custo, percentual);
+      if (anuncio <= 0) continue;
       comGasto.add(chave);
       const descricao = `Meta Ads · ${campanha.nome} · ${diaFormatado(dia.data)}`;
 
       if (existente) {
         if (existente.statusPagamento === "Cancelado") continue;
-        if (existente.valor !== valor || existente.descricao !== descricao) {
-          await prisma.lancamento.update({ where: { id: existente.id }, data: { valor, valorLiquido: valor, descricao } });
+        if (
+          existente.valor !== valor ||
+          existente.impostoIncluido !== imposto ||
+          existente.descricao !== descricao
+        ) {
+          await prisma.lancamento.update({
+            where: { id: existente.id },
+            data: { valor, valorLiquido: valor, impostoIncluido: imposto, descricao },
+          });
           resultado.atualizados += 1;
         }
         continue;
@@ -345,7 +383,8 @@ export async function aplicarGastoMeta(): Promise<ResultadoGastoMeta> {
           campanhaId: campanha.id,
           contaFinanceiraId: contaId,
           chaveGasto: chave,
-          observacoes: "Gasto do dia nos anúncios da Meta (Instagram/Facebook), lançado automaticamente.",
+          impostoIncluido: imposto,
+          observacoes: "Gasto do dia nos anúncios da Meta (Instagram/Facebook) com os impostos da Meta, lançado automaticamente.",
         },
       });
       resultado.criados += 1;

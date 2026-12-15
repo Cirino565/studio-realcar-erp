@@ -220,6 +220,7 @@ function buildInitialForm(
     antecedenciaLembrete: configuracao.antecedenciaLembrete,
     toleranciaAtraso: configuracao.toleranciaAtraso,
     sinalPadrao: configuracao.sinalPadrao ?? 30,
+    metaImpostoPercentual: String(configuracao.metaImpostoPercentual ?? 12.15).replace(".", ","),
     moeda: configuracao.moeda || "BRL",
     timezone: configuracao.timezone || "America/Sao_Paulo",
     logoUrl: toText(configuracao.logoUrl),
@@ -1606,6 +1607,13 @@ export default function ConfiguracoesClient({
                   value={form.sinalPadrao ?? 30}
                   type="number"
                   min={0}
+                  onChange={handleChange}
+                />
+                <Field
+                  label="Impostos da Meta sobre anúncios (%)"
+                  name="metaImpostoPercentual"
+                  value={String(form.metaImpostoPercentual ?? "12,15")}
+                  placeholder="12,15"
                   onChange={handleChange}
                 />
                 <Field

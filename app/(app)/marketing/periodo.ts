@@ -27,6 +27,8 @@ export type LancamentoCampanhaMovimento = {
   valorLiquido: number | null;
   taxaPagamento: number;
   temVenda: boolean;
+  // Gasto automatico da Meta: parte do valor que e imposto da Meta.
+  impostoIncluido?: number | null;
   cliquePago?: boolean;
   // false = nao e receita fechada (ex.: sinal de agendamento): fica fora do "Entrou".
   contaNaReceita?: boolean;
@@ -55,6 +57,8 @@ export type MetricasPeriodo = {
   receitaLiquidaServico: number;
   receitaLiquidaProduto: number;
   custoReal: number;
+  // Quanto do custo real e imposto da Meta (o resto e anuncio/outros custos).
+  impostosMeta: number;
   resultado: number;
   roas: number | null;
   roasServico: number | null;
@@ -76,6 +80,7 @@ export const METRICAS_PERIODO_VAZIAS: MetricasPeriodo = {
   receitaLiquidaServico: 0,
   receitaLiquidaProduto: 0,
   custoReal: 0,
+  impostosMeta: 0,
   resultado: 0,
   roas: null,
   roasServico: null,
@@ -243,6 +248,7 @@ export function calcularMetricasPeriodo({
     soma(vendas, (venda) => venda.taxaPagamento) +
     soma(manuais, (item) => item.taxaPagamento);
   const custoReal = soma(custos, (item) => item.valor);
+  const impostosMeta = soma(custos, (item) => item.impostoIncluido ?? 0);
 
   return {
     leads: leadsNoPeriodo.length,
@@ -262,6 +268,7 @@ export function calcularMetricasPeriodo({
     receitaLiquidaServico,
     receitaLiquidaProduto,
     custoReal,
+    impostosMeta,
     resultado: receitaLiquida - custoReal,
     roas: custoReal > 0 ? receitaBruta / custoReal : null,
     roasServico: custoReal > 0 ? receitaServico / custoReal : null,

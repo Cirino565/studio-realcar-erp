@@ -30,6 +30,7 @@ function buildDefaultConfiguracao(): ConfiguracaoClinicaView {
     antecedenciaLembrete: 24,
     toleranciaAtraso: 10,
     sinalPadrao: 30,
+    metaImpostoPercentual: 12.15,
     moeda: "BRL",
     timezone: "America/Sao_Paulo",
     logoUrl: null,

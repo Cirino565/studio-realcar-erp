@@ -2926,6 +2926,13 @@ function CartaoCampanha({ campanha, m, gasto30, podeGerenciar, disabled, onEdita
           </div>
           <span className="w-28 shrink-0 text-right text-sm font-semibold text-rose-200">{formatarMoeda(m.custoReal)}</span>
         </div>
+        {m.impostosMeta > 0 ? (
+          <p className="pl-[60px] text-xs text-slate-500">
+            Anúncio <strong className="text-slate-300">{formatarMoeda(m.custoReal - m.impostosMeta)}</strong>
+            {" + "}Impostos <strong className="text-slate-300">{formatarMoeda(m.impostosMeta)}</strong>
+            {" = "}Custo real <strong className="text-rose-200">{formatarMoeda(m.custoReal)}</strong>
+          </p>
+        ) : null}
         {veredicto ? <p className={`pl-[60px] text-xs font-semibold ${veredicto.classe}`}>{veredicto.texto}</p> : null}
       </div>
 

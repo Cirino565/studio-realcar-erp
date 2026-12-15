@@ -1,4 +1,4 @@
-import { buscaMetaConfigurada, sincronizarGastoMeta } from "@/lib/gasto-meta-ads";
+import { aplicarGastoMeta, buscaMetaConfigurada, sincronizarGastoMeta } from "@/lib/gasto-meta-ads";
 
 // Busca o gasto da Meta uma vez por dia (depois das 6h). Confere de hora em
 // hora se ja buscou; sem a chave no Railway nem consulta o banco.
@@ -13,10 +13,22 @@ export function iniciarAgendadorMeta() {
   globalThis.__agendadorMeta = true;
 
   let rodando = false;
+  let aplicouNaSubida = false;
   async function rodada() {
     if (rodando || !buscaMetaConfigurada()) return;
     rodando = true;
     try {
+      // Ao subir: refaz os lancamentos ja guardados (ex.: imposto da Meta
+      // mudou), sem duplicar e sem consultar a Meta.
+      if (!aplicouNaSubida) {
+        aplicouNaSubida = true;
+        const ajuste = await aplicarGastoMeta().catch(() => null);
+        if (ajuste && (ajuste.criados || ajuste.atualizados || ajuste.removidos)) {
+          console.log(
+            `[meta-ads] lançamentos revistos: ${ajuste.criados} novo(s), ${ajuste.atualizados} atualizado(s), ${ajuste.removidos} removido(s)`,
+          );
+        }
+      }
       const resultado = await sincronizarGastoMeta();
       if (resultado.rodou) {
         if (resultado.ok) {

@@ -279,6 +279,8 @@ model Lancamento {
   // Parcela de conta fixa adiada: o vencimento normal daquele mes (o novo fica em
   // "vencimento"). Vazio = nao foi adiada. A regra da conta fixa nao muda.
   vencimentoOriginal       DateTime?
+  // Gasto automatico da Meta: parte do valor que e imposto (o resto e o anuncio).
+  impostoIncluido          Float?
 
   // Gasto de anuncio lancado sozinho, um por campanha por dia (ex.:
   // "gads:3:2026-10-14"). Serve para atualizar o mesmo dia sem duplicar.
@@ -815,6 +817,9 @@ model ConfiguracaoClinica {
   toleranciaAtraso      Int      @default(10)
   // Valor que ja vem preenchido no sinal ao marcar horario (a recepcao pode trocar).
   sinalPadrao           Float    @default(30)
+  // Impostos que a Meta cobra no Brasil sobre o valor pago (PIS/Cofins + ISS).
+  // O gasto da API vem sem eles: custo real = gasto / (1 - percentual/100).
+  metaImpostoPercentual Float    @default(12.15)
   moeda                 String   @default("BRL")
   timezone              String   @default("America/Sao_Paulo")
   // Envia tambem uma conversao por procedimento ao Google Ads (ex.: "Venda Real - Limpeza de Pele").
