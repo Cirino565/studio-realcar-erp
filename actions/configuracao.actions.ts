@@ -8,6 +8,7 @@ import {
   IMPOSTO_META_PADRAO,
   percentualImpostoValido,
 } from "@/lib/gasto-meta-ads";
+import { aplicarGastoAutomatico, IMPOSTO_GOOGLE_PADRAO, percentualGoogleValido } from "@/lib/gasto-google-ads";
 import { prisma } from "@/lib/prisma";
 
 export type SalvarConfiguracaoInput = {
@@ -35,6 +36,8 @@ export type SalvarConfiguracaoInput = {
   sinalPadrao?: number;
   // Impostos da Meta sobre anuncios (%), ex.: 12,15.
   metaImpostoPercentual?: number | string;
+  // Ajuste/impostos do Google Ads (%), a partir de 01/01/2027.
+  googleImpostoPercentual?: number | string;
   moeda: string;
   timezone: string;
   logoUrl?: string;
@@ -96,6 +99,9 @@ export async function salvarConfiguracaoClinica(dados: SalvarConfiguracaoInput) 
     metaImpostoPercentual: percentualImpostoValido(
       String(dados.metaImpostoPercentual ?? IMPOSTO_META_PADRAO).replace(",", "."),
     ),
+    googleImpostoPercentual: percentualGoogleValido(
+      String(dados.googleImpostoPercentual ?? IMPOSTO_GOOGLE_PADRAO).replace(",", "."),
+    ),
     moeda: dados.moeda.trim() || "BRL",
     timezone: dados.timezone.trim() || "America/Sao_Paulo",
     logoUrl: toNullableText(dados.logoUrl),
@@ -112,6 +118,13 @@ export async function salvarConfiguracaoClinica(dados: SalvarConfiguracaoInput) 
     await prisma.configuracaoClinica.update({ where: { id: existente.id }, data: payload });
   } else {
     await prisma.configuracaoClinica.create({ data: payload });
+  }
+
+  // Ajuste do Google mudou: refaz o custo real dos dias ja lancados (sem duplicar).
+  if ((existente?.googleImpostoPercentual ?? IMPOSTO_GOOGLE_PADRAO) !== payload.googleImpostoPercentual) {
+    await aplicarGastoAutomatico().catch((erro) => console.error("[google-ads] reaplicar ajuste", erro));
+    revalidatePath("/financeiro");
+    revalidatePath("/painel-dono");
   }
 
   // Imposto da Meta mudou: refaz o custo real dos dias ja lancados (sem duplicar).

@@ -23,6 +23,7 @@ export type ConfiguracaoClinicaView = {
   toleranciaAtraso: number;
   sinalPadrao: number;
   metaImpostoPercentual?: number;
+  googleImpostoPercentual?: number;
   moeda: string;
   timezone: string;
   logoUrl: string | null;

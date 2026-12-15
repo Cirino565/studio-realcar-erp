@@ -31,6 +31,7 @@ function buildDefaultConfiguracao(): ConfiguracaoClinicaView {
     toleranciaAtraso: 10,
     sinalPadrao: 30,
     metaImpostoPercentual: 12.15,
+    googleImpostoPercentual: 2.9,
     moeda: "BRL",
     timezone: "America/Sao_Paulo",
     logoUrl: null,

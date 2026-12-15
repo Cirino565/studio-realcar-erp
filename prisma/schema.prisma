@@ -823,6 +823,8 @@ model ConfiguracaoClinica {
   // Impostos que a Meta cobra no Brasil sobre o valor pago (PIS/Cofins + ISS).
   // O gasto da API vem sem eles: custo real = gasto / (1 - percentual/100).
   metaImpostoPercentual Float    @default(12.15)
+  // Ajuste/impostos do Google Ads sobre o gasto (vale a partir de 01/01/2027).
+  googleImpostoPercentual Float  @default(2.9)
   moeda                 String   @default("BRL")
   timezone              String   @default("America/Sao_Paulo")
   // Envia tambem uma conversao por procedimento ao Google Ads (ex.: "Venda Real - Limpeza de Pele").

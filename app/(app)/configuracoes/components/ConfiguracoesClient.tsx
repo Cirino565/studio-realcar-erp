@@ -221,6 +221,7 @@ function buildInitialForm(
     toleranciaAtraso: configuracao.toleranciaAtraso,
     sinalPadrao: configuracao.sinalPadrao ?? 30,
     metaImpostoPercentual: String(configuracao.metaImpostoPercentual ?? 12.15).replace(".", ","),
+    googleImpostoPercentual: String(configuracao.googleImpostoPercentual ?? 2.9).replace(".", ","),
     moeda: configuracao.moeda || "BRL",
     timezone: configuracao.timezone || "America/Sao_Paulo",
     logoUrl: toText(configuracao.logoUrl),
@@ -1641,6 +1642,13 @@ export default function ConfiguracoesClient({
                   name="metaImpostoPercentual"
                   value={String(form.metaImpostoPercentual ?? "12,15")}
                   placeholder="12,15"
+                  onChange={handleChange}
+                />
+                <Field
+                  label="Ajuste/impostos do Google Ads (%) · a partir de 01/01/2027"
+                  name="googleImpostoPercentual"
+                  value={String(form.googleImpostoPercentual ?? "2,9")}
+                  placeholder="2,9"
                   onChange={handleChange}
                 />
                 <Field

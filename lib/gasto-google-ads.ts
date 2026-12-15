@@ -195,6 +195,31 @@ export type ResultadoAplicacao = {
  * Google Ads, a partir do dia escolhido. Nunca duplica o mesmo dia.
  * Um lancamento que alguem cancelou no Financeiro continua cancelado.
  */
+/** Ajuste/impostos do Google sobre o gasto: so a partir deste dia (antes, 0%). */
+export const INICIO_IMPOSTO_GOOGLE = "2027-01-01";
+export const IMPOSTO_GOOGLE_PADRAO = 2.9;
+
+export function percentualGoogleValido(valor: unknown) {
+  const numero = Number(valor);
+  return Number.isFinite(numero) && numero >= 0 && numero < 50 ? numero : IMPOSTO_GOOGLE_PADRAO;
+}
+
+async function percentualImpostoGoogle() {
+  const configuracao = await prisma.configuracaoClinica
+    .findFirst({ select: { googleImpostoPercentual: true } })
+    .catch(() => null);
+  return percentualGoogleValido(configuracao?.googleImpostoPercentual ?? IMPOSTO_GOOGLE_PADRAO);
+}
+
+/** Gasto do dia -> anuncio + ajuste = custo real (0% antes de 01/01/2027). */
+export function custoGoogleDoDia(dia: string, gasto: number, percentual: number) {
+  const anuncio = Math.round(gasto * 100) / 100;
+  if (dia < INICIO_IMPOSTO_GOOGLE || percentual <= 0) return { anuncio, imposto: 0, total: anuncio };
+  // O Google cobra o ajuste POR CIMA do gasto (gasto + 2,9%), diferente da Meta.
+  const total = Math.round(anuncio * (1 + percentual / 100) * 100) / 100;
+  return { anuncio, imposto: Math.round((total - anuncio) * 100) / 100, total };
+}
+
 export async function aplicarGastoAutomatico(somenteCampanhaId?: number): Promise<ResultadoAplicacao> {
   const resultado: ResultadoAplicacao = { criados: 0, atualizados: 0, removidos: 0, semConta: false };
 
@@ -214,6 +239,7 @@ export async function aplicarGastoAutomatico(somenteCampanhaId?: number): Promis
     resultado.semConta = true;
     return resultado;
   }
+  const percentual = await percentualImpostoGoogle();
 
   for (const campanha of campanhas) {
     const desde = campanha.gastoAutomaticoDesde;
@@ -227,7 +253,14 @@ export async function aplicarGastoAutomatico(somenteCampanhaId?: number): Promis
       }),
       prisma.lancamento.findMany({
         where: { chaveGasto: { startsWith: prefixo } },
-        select: { id: true, chaveGasto: true, valor: true, statusPagamento: true, descricao: true },
+        select: {
+          id: true,
+          chaveGasto: true,
+          valor: true,
+          impostoIncluido: true,
+          statusPagamento: true,
+          descricao: true,
+        },
       }),
     ]);
 
@@ -246,10 +279,12 @@ export async function aplicarGastoAutomatico(somenteCampanhaId?: number): Promis
     for (const dia of dias) {
       const chave = `${prefixo}${dia.data}`;
       const existente = porChave.get(chave);
-      const valor = Math.round(dia.custo * 100) / 100;
+      // A partir de 01/01/2027 o Google cobra ajuste/impostos sobre o gasto.
+      const { anuncio, imposto, total: valor } = custoGoogleDoDia(dia.data, dia.custo, percentual);
+      const impostoIncluido = imposto > 0 ? imposto : null;
       const descricao = `Google Ads · ${campanha.nome} · ${diaFormatado(dia.data)}`;
 
-      if (valor <= 0) {
+      if (anuncio <= 0) {
         if (existente && existente.statusPagamento !== "Cancelado") {
           await prisma.lancamento.delete({ where: { id: existente.id } });
           resultado.removidos += 1;
@@ -259,10 +294,14 @@ export async function aplicarGastoAutomatico(somenteCampanhaId?: number): Promis
 
       if (existente) {
         if (existente.statusPagamento === "Cancelado") continue;
-        if (existente.valor !== valor || existente.descricao !== descricao) {
+        if (
+          existente.valor !== valor ||
+          (existente.impostoIncluido ?? null) !== impostoIncluido ||
+          existente.descricao !== descricao
+        ) {
           await prisma.lancamento.update({
             where: { id: existente.id },
-            data: { valor, valorLiquido: valor, descricao },
+            data: { valor, valorLiquido: valor, impostoIncluido, descricao },
           });
           resultado.atualizados += 1;
         }
@@ -282,6 +321,7 @@ export async function aplicarGastoAutomatico(somenteCampanhaId?: number): Promis
           campanhaId: campanha.id,
           contaFinanceiraId: contaId,
           chaveGasto: chave,
+          impostoIncluido,
           observacoes: "Gasto do dia enviado pelo Google Ads (lançado automaticamente).",
         },
       });
