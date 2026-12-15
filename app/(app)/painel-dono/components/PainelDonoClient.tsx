@@ -5,6 +5,7 @@ import AvisoMetaAds from "./AvisoMetaAds";
 import type { AvisoMeta } from "@/lib/gasto-meta-ads";
 import { GRUPOS_ORIGEM, NOMES_ORIGEM } from "@/lib/taxa-retorno-nomes";
 import type { RetornoProcedimento } from "@/lib/taxa-retorno";
+import type { ResultadoSaudade, ResultadoTentativa } from "@/lib/resultado-saudade";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, ChevronDown, Clock3 } from "lucide-react";
 
@@ -390,12 +391,14 @@ export default function PainelDonoClient({
   falhasWhatsapp = [],
   avisoMeta = null,
   taxaRetorno = [],
+  resultadoSaudade = null,
 }: {
   dados: PainelDono;
   mes?: ComoEstaOMes | null;
   falhasWhatsapp?: FalhaWhatsapp[];
   avisoMeta?: AvisoMeta | null;
   taxaRetorno?: RetornoProcedimento[];
+  resultadoSaudade?: ResultadoSaudade | null;
 }) {
   const [detalhe, setDetalhe] = useState<Detalhe | null>(null);
   const abrir: AbrirDetalhe = setDetalhe;
@@ -630,9 +633,56 @@ export default function PainelDonoClient({
       </Bloco>
 
       <TaxaRetornoBloco itens={taxaRetorno} />
+      <ResultadoSaudadeBloco resultado={resultadoSaudade} />
 
       {detalhe ? <DetalheModal detalhe={detalhe} onClose={() => setDetalhe(null)} /> : null}
     </div>
+  );
+}
+
+/* ------------------------------------------------ resultado da saudade */
+
+function LinhaSaudade({ titulo, item }: { titulo: string; item: ResultadoTentativa }) {
+  return (
+    <div className="rounded-2xl border border-slate-200 p-3">
+      <p className="text-sm font-bold text-slate-900">{titulo}</p>
+      {item.mensagens === 0 ? (
+        <p className="mt-1 text-sm text-slate-500">Nenhuma ainda.</p>
+      ) : (
+        <div className="mt-2 grid grid-cols-2 gap-2 text-sm sm:grid-cols-5">
+          <p><strong className="block text-lg text-slate-900">{item.mensagens}</strong><span className="text-xs text-slate-500">mensagens</span></p>
+          <p><strong className="block text-lg text-slate-900">{item.pessoas}</strong><span className="text-xs text-slate-500">pessoas</span></p>
+          <p><strong className="block text-lg text-sky-700">{item.responderam}</strong><span className="text-xs text-slate-500">responderam</span></p>
+          <p><strong className="block text-lg text-emerald-700">{item.marcaramEConcluiram}</strong><span className="text-xs text-slate-500">marcaram e concluíram</span></p>
+          <p><strong className="block text-lg text-emerald-700">{formatarMoeda(item.valor)}</strong><span className="text-xs text-slate-500">deixaram</span></p>
+        </div>
+      )}
+      {item.aindaEmAberto > 0 ? (
+        <p className="mt-2 text-[11px] text-amber-700">
+          {item.aindaEmAberto} mensagem(ns) com menos de 15 dias: o resultado delas ainda pode mudar.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function ResultadoSaudadeBloco({ resultado }: { resultado: ResultadoSaudade | null }) {
+  if (!resultado) return null;
+  const { primeira, segunda } = resultado;
+  const desde = resultado.primeiroEnvio
+    ? new Date(resultado.primeiroEnvio).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })
+    : null;
+  return (
+    <Bloco
+      titulo="Resultado do Saudade de você"
+      resumo={`${primeira.mensagens + segunda.mensagens} mensagens · ${primeira.marcaramEConcluiram + segunda.marcaramEConcluiram} marcaram e concluíram · ${formatarMoeda(primeira.valor + segunda.valor)}`}
+      descricao={`Mensagens automáticas desde ${desde ?? "o início"}. Para cada uma, olha os 15 dias seguintes: respondeu = mandou qualquer coisa no WhatsApp; marcou e concluiu = marcou um horário nesses 15 dias e já foi atendida. Valor = o que esses atendimentos renderam. Não prova que foi a mensagem que trouxe: algumas marcariam de qualquer jeito.`}
+    >
+      <div className="space-y-3">
+        <LinhaSaudade titulo="1ª mensagem" item={primeira} />
+        <LinhaSaudade titulo="2ª mensagem" item={segunda} />
+      </div>
+    </Bloco>
   );
 }
 

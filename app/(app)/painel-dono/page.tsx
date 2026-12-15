@@ -8,6 +8,7 @@ import { gerarContasFixasPendentes } from "@/lib/contas-fixas";
 import { listarFalhasDeHoje } from "@/lib/falhas-whatsapp";
 import { obterAvisoMeta } from "@/lib/gasto-meta-ads";
 import { obterTaxaRetorno } from "@/lib/taxa-retorno";
+import { obterResultadoSaudade } from "@/lib/resultado-saudade";
 
 import PainelDonoClient from "./components/PainelDonoClient";
 
@@ -37,7 +38,7 @@ export default async function PainelDonoPage({ searchParams }: PainelDonoPagePro
   // Contas fixas do mes primeiro (as duas buscas abaixo dependem delas);
   // depois o resumo do periodo e o quadro "Como esta o mes" vao juntos.
   await gerarContasFixasPendentes();
-  const [dados, mes, falhasWhatsapp, avisoMeta, taxaRetorno] = await Promise.all([
+  const [dados, mes, falhasWhatsapp, avisoMeta, taxaRetorno, resultadoSaudade] = await Promise.all([
     obterPainelDono({
       periodo: lerParametro(params, "periodo"),
       inicio: lerParametro(params, "inicio"),
@@ -50,6 +51,8 @@ export default async function PainelDonoPage({ searchParams }: PainelDonoPagePro
     obterAvisoMeta(),
     // Quem voltou para repetir cada procedimento (prazo de retorno).
     obterTaxaRetorno(),
+    // Quantas "Saudade de voce" sairam e o que deu em 15 dias.
+    obterResultadoSaudade(),
   ]);
 
   return (
@@ -114,7 +117,7 @@ export default async function PainelDonoPage({ searchParams }: PainelDonoPagePro
         </div>
       </section>
 
-      <PainelDonoClient dados={dados} mes={mes} falhasWhatsapp={falhasWhatsapp} avisoMeta={avisoMeta} taxaRetorno={taxaRetorno} />
+      <PainelDonoClient dados={dados} mes={mes} falhasWhatsapp={falhasWhatsapp} avisoMeta={avisoMeta} taxaRetorno={taxaRetorno} resultadoSaudade={resultadoSaudade} />
     </div>
   );
 }
