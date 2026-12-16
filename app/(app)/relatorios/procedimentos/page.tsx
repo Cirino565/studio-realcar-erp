@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { requirePagePermission } from "@/lib/auth";
 import { formatarMoeda } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
+import { obterRankingProcedimentos } from "@/lib/ranking-procedimentos";
 import {
   dataValida,
   hojeSaoPaulo,
@@ -77,7 +78,11 @@ export default async function RelatorioProcedimentosPage({ searchParams }: { sea
     fim,
   };
 
-  const resumo = await resumoPorProcedimento(filtro);
+  const [resumo, rankingDados] = await Promise.all([
+    resumoPorProcedimento(filtro),
+    // Ranking e avisos so quando esta em "Todos".
+    escolhido ? Promise.resolve(null) : obterRankingProcedimentos(inicio, fim),
+  ]);
   const totalFeitos = somar(resumo.feitos);
   const totalAgendados = somar(resumo.agendados);
   const totalPendentes = somar(resumo.pendentes);
@@ -206,6 +211,67 @@ export default async function RelatorioProcedimentosPage({ searchParams }: { sea
           dica="Já vendidos, com pagamento pendente."
         />
       </section>
+
+      {rankingDados && rankingDados.avisos.length > 0 ? (
+        <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-400/20 dark:bg-amber-400/10 sm:rounded-3xl sm:p-6">
+          <h2 className="text-base font-bold text-amber-950 dark:text-amber-100">O que o sistema sugere olhar</h2>
+          <p className="mt-1 text-xs text-amber-900/80 dark:text-amber-200/80">
+            Sugestões para pensar, com base nas vendas pagas do período e no tempo e custo cadastrados. Não entram aluguel, salários nem impostos.
+          </p>
+          <ul className="mt-3 space-y-2">
+            {rankingDados.avisos.map((aviso) => (
+              <li key={aviso.titulo} className="rounded-xl bg-white/70 p-3 dark:bg-white/[0.05]">
+                <p className="text-sm font-bold text-slate-900 dark:text-white">{aviso.titulo}</p>
+                <p className="mt-0.5 text-sm leading-6 text-slate-700 dark:text-slate-300">{aviso.texto}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {rankingDados && rankingDados.ranking.length > 0 ? (
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-white/[0.06] sm:rounded-3xl sm:p-6">
+          <h2 className="text-base font-bold text-slate-900 dark:text-white">Ranking dos procedimentos</h2>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            Do que mais rendeu para o que menos rendeu no período. Sobra = preço médio pago menos o custo de produto. Por hora = usando o tempo cadastrado em Configurações. Pacote não tem conta por hora (uma venda vale várias sessões).
+          </p>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[44rem] text-left text-sm">
+              <thead>
+                <tr className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  <th className="py-2 pr-3">Procedimento</th>
+                  <th className="py-2 pr-3 text-right">Feitos</th>
+                  <th className="py-2 pr-3 text-right">Valor</th>
+                  <th className="py-2 pr-3 text-right">Preço médio</th>
+                  <th className="py-2 pr-3 text-right">Custo produto</th>
+                  <th className="py-2 pr-3 text-right">Tempo</th>
+                  <th className="py-2 text-right">Sobra por hora</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-white/10">
+                {rankingDados.ranking.map((item) => (
+                  <tr key={item.id} className="text-slate-800 dark:text-slate-100">
+                    <td className="py-2 pr-3 font-medium">{item.nome}</td>
+                    <td className="py-2 pr-3 text-right">{item.quantidade}</td>
+                    <td className="py-2 pr-3 text-right">{formatarMoeda(item.valor)}</td>
+                    <td className="py-2 pr-3 text-right">
+                      {formatarMoeda(item.precoMedio)}
+                      {item.precoTabela > 0 && Math.abs(item.precoMedio - item.precoTabela) >= 1 ? (
+                        <span className="block text-[11px] text-slate-500">tabela {formatarMoeda(item.precoTabela)}</span>
+                      ) : null}
+                    </td>
+                    <td className="py-2 pr-3 text-right">{formatarMoeda(item.custoMedio)}</td>
+                    <td className="py-2 pr-3 text-right">{item.pacote ? "—" : `${item.duracaoMin} min`}</td>
+                    <td className="py-2 text-right font-semibold">
+                      {item.sobraPorHora === null ? "—" : formatarMoeda(item.sobraPorHora)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-white/[0.06] sm:rounded-3xl sm:p-6">
         <h2 className="text-base font-bold text-slate-900 dark:text-white">De onde vieram</h2>
