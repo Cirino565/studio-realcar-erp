@@ -156,8 +156,16 @@ export function gerarAvisos(ranking: LinhaRanking[]): AvisoDecisao[] {
   return avisos.slice(0, 6);
 }
 
+/** Media da sobra por hora de todos (pesada pelas horas), para as cores. */
+export function mediaSobraPorHora(ranking: LinhaRanking[]): number | null {
+  const comHora = ranking.filter((item) => item.sobraPorHora !== null);
+  const horas = comHora.reduce((soma, item) => soma + item.quantidade * (item.duracaoMin / 60), 0);
+  if (horas <= 0) return null;
+  return comHora.reduce((soma, item) => soma + (item.sobraPorHora as number) * item.quantidade * (item.duracaoMin / 60), 0) / horas;
+}
+
 export async function obterRankingProcedimentos(inicio: string, fim: string) {
-  if (!DATA_OK.test(inicio) || !DATA_OK.test(fim)) return { ranking: [], avisos: [] };
+  if (!DATA_OK.test(inicio) || !DATA_OK.test(fim)) return { ranking: [], avisos: [], media: null };
   const de = new Date(`${inicio}T00:00:00-03:00`);
   const ate = new Date(`${fim}T00:00:00-03:00`);
   ate.setUTCDate(ate.getUTCDate() + 1);
@@ -176,5 +184,5 @@ export async function obterRankingProcedimentos(inicio: string, fim: string) {
       AND v."data" >= ${de} AND v."data" < ${ate}
     GROUP BY p."id", p."nome", p."valorPadrao", p."custoPadrao", p."duracaoPadrao"`);
   const ranking = montarRanking(linhas);
-  return { ranking, avisos: gerarAvisos(ranking) };
+  return { ranking, avisos: gerarAvisos(ranking), media: mediaSobraPorHora(ranking) };
 }

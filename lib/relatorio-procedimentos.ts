@@ -47,6 +47,11 @@ export type LinhaLista = {
   valor: number;
   grupo: GrupoOrigem;
   status: string;
+  // So nas vendas: para entender o valor (custo, preco da tabela, observacao).
+  custo?: number;
+  quantidade?: number;
+  precoTabela?: number | null;
+  observacao?: string | null;
 };
 
 export type PaginaLista = { linhas: LinhaLista[]; total: number; pagina: number; paginas: number };
@@ -176,6 +181,10 @@ type LinhaListaBruta = {
   grupo: string;
   status: string;
   total: number;
+  custo?: number;
+  quantidade?: number;
+  precoTabela?: number | null;
+  observacao?: string | null;
 };
 
 /** Uma pagina (30) da lista de nomes. O total vem junto, na mesma consulta. */
@@ -202,6 +211,9 @@ export async function listaPorProcedimento(
           SELECT 'v' || vi."id"::text AS "chave", v."data" AS "data", c."nome" AS "cliente",
                  vi."descricao" AS "procedimento", vi."valorTotal"::float8 AS "valor",
                  ${GRUPO_SQL} AS "grupo", v."statusPagamento" AS "status",
+                 vi."custoTotal"::float8 AS "custo", vi."quantidade"::int AS "quantidade",
+                 (SELECT p."valorPadrao"::float8 FROM "ProcedimentoServico" p WHERE p."id" = vi."procedimentoServicoId") AS "precoTabela",
+                 v."observacoes" AS "observacao",
                  (COUNT(*) OVER ())::int AS "total"
           ${DE_VENDAS}
           WHERE ${filtroVendas(f)}
@@ -224,6 +236,10 @@ export async function listaPorProcedimento(
       valor: l.valor,
       grupo: l.grupo as GrupoOrigem,
       status: l.status,
+      custo: l.custo,
+      quantidade: l.quantidade,
+      precoTabela: l.precoTabela ?? null,
+      observacao: l.observacao ?? null,
     })),
   };
 }

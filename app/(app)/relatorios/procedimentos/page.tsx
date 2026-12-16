@@ -233,8 +233,18 @@ export default async function RelatorioProcedimentosPage({ searchParams }: { sea
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-white/[0.06] sm:rounded-3xl sm:p-6">
           <h2 className="text-base font-bold text-slate-900 dark:text-white">Ranking dos procedimentos</h2>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Do que mais rendeu para o que menos rendeu no período. Sobra = preço médio pago menos o custo de produto. Por hora = usando o tempo cadastrado em Configurações. Pacote não tem conta por hora (uma venda vale várias sessões).
+            Do que mais rendeu para o que menos rendeu no período. Sobra = preço médio pago menos o custo de produto. Por hora = usando o tempo cadastrado em Configurações. Pacote não tem conta por hora (uma venda vale várias sessões). Toque no nome para ver cada venda.
           </p>
+          <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-semibold">
+            <span className="rounded-full bg-rose-100 px-2 py-0.5 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">Vermelho: prejuízo (abaixo do custo)</span>
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">Amarelo: abaixo da média ou da tabela</span>
+            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">Verde: na média ou acima</span>
+            {rankingDados.media !== null ? (
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600 dark:bg-white/10 dark:text-slate-300">
+                Média do período: {formatarMoeda(rankingDados.media)} por hora
+              </span>
+            ) : null}
+          </div>
           <div className="mt-3 overflow-x-auto">
             <table className="w-full min-w-[44rem] text-left text-sm">
               <thead>
@@ -249,24 +259,71 @@ export default async function RelatorioProcedimentosPage({ searchParams }: { sea
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-white/10">
-                {rankingDados.ranking.map((item) => (
-                  <tr key={item.id} className="text-slate-800 dark:text-slate-100">
-                    <td className="py-2 pr-3 font-medium">{item.nome}</td>
+                {rankingDados.ranking.map((item) => {
+                  const media = rankingDados.media;
+                  const hora = item.sobraPorHora;
+                  const prejuizo = !item.pacote && item.sobraPorAtendimento < 0;
+                  const corHora =
+                    hora === null
+                      ? "text-slate-400"
+                      : prejuizo
+                        ? "rounded-lg bg-rose-100 px-2 py-0.5 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300"
+                        : media !== null && hora < media * 0.9
+                          ? "rounded-lg bg-amber-100 px-2 py-0.5 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
+                          : "rounded-lg bg-emerald-100 px-2 py-0.5 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300";
+                  const diferencaTabela = item.precoTabela > 0 ? item.precoMedio - item.precoTabela : 0;
+                  const abaixoTabela = item.precoTabela > 0 && item.precoMedio < item.precoTabela * 0.9;
+                  const linkVendas = `/relatorios/procedimentos?${new URLSearchParams({
+                    procedimento: String(item.id),
+                    inicio,
+                    fim,
+                    lista: "feitos",
+                    pagina: "1",
+                  }).toString()}`;
+                  return (
+                  <tr
+                    key={item.id}
+                    className={`text-slate-800 dark:text-slate-100 ${prejuizo ? "bg-rose-50/70 dark:bg-rose-500/[0.06]" : ""}`}
+                  >
+                    <td className="py-2 pr-3 font-medium">
+                      <Link href={linkVendas} className="underline decoration-slate-300 underline-offset-2 hover:text-violet-700">
+                        {item.nome}
+                      </Link>
+                      {prejuizo ? (
+                        <span className="block text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                          Promoção ou lançamento errado? Toque para ver as vendas.
+                        </span>
+                      ) : null}
+                    </td>
                     <td className="py-2 pr-3 text-right">{item.quantidade}</td>
                     <td className="py-2 pr-3 text-right">{formatarMoeda(item.valor)}</td>
                     <td className="py-2 pr-3 text-right">
-                      {formatarMoeda(item.precoMedio)}
-                      {item.precoTabela > 0 && Math.abs(item.precoMedio - item.precoTabela) >= 1 ? (
-                        <span className="block text-[11px] text-slate-500">tabela {formatarMoeda(item.precoTabela)}</span>
+                      <span className={abaixoTabela ? "font-semibold text-amber-700 dark:text-amber-300" : ""}>
+                        {formatarMoeda(item.precoMedio)}
+                      </span>
+                      {item.precoTabela > 0 && Math.abs(diferencaTabela) >= 1 ? (
+                        <span
+                          className={`block text-[11px] ${
+                            diferencaTabela < 0 ? "text-amber-700 dark:text-amber-300" : "text-emerald-700 dark:text-emerald-300"
+                          }`}
+                        >
+                          tabela {formatarMoeda(item.precoTabela)} ({diferencaTabela < 0 ? "−" : "+"}
+                          {formatarMoeda(Math.abs(diferencaTabela))})
+                        </span>
                       ) : null}
                     </td>
-                    <td className="py-2 pr-3 text-right">{formatarMoeda(item.custoMedio)}</td>
+                    <td className={`py-2 pr-3 text-right ${prejuizo ? "font-semibold text-rose-700 dark:text-rose-300" : ""}`}>
+                      {formatarMoeda(item.custoMedio)}
+                    </td>
                     <td className="py-2 pr-3 text-right">{item.pacote ? "—" : `${item.duracaoMin} min`}</td>
                     <td className="py-2 text-right font-semibold">
-                      {item.sobraPorHora === null ? "—" : formatarMoeda(item.sobraPorHora)}
+                      <span className={`inline-block ${corHora}`}>
+                        {hora === null ? "—" : formatarMoeda(hora)}
+                      </span>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -333,18 +390,54 @@ export default async function RelatorioProcedimentosPage({ searchParams }: { sea
                     <th className="py-2 pr-3">Procedimento</th>
                     <th className="py-2 pr-3">Origem</th>
                     <th className="py-2 text-right">Valor</th>
+                    {tipo !== "agendados" ? <th className="py-2 pl-3 text-right">Custo</th> : null}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-white/10">
-                  {lista.linhas.map((l) => (
-                    <tr key={l.chave} className="text-slate-800 dark:text-slate-100">
+                  {lista.linhas.map((l) => {
+                    const qtd = l.quantidade && l.quantidade > 0 ? l.quantidade : 1;
+                    const unitario = l.valor / qtd;
+                    const prejuizo = l.custo !== undefined && l.custo > 0 && l.valor < l.custo;
+                    const abaixoTabela = Boolean(l.precoTabela) && unitario < (l.precoTabela as number) * 0.9;
+                    return (
+                    <tr
+                      key={l.chave}
+                      className={`text-slate-800 dark:text-slate-100 ${prejuizo ? "bg-rose-50/70 dark:bg-rose-500/[0.06]" : ""}`}
+                    >
                       <td className="py-2 pr-3 whitespace-nowrap">{dataBr(l.data)}</td>
                       <td className="py-2 pr-3 font-medium">{l.cliente ?? "—"}</td>
-                      <td className="py-2 pr-3">{l.procedimento}</td>
+                      <td className="py-2 pr-3">
+                        {l.procedimento}
+                        {l.observacao ? (
+                          <span className="block text-[11px] text-slate-500 dark:text-slate-400">Obs.: {l.observacao}</span>
+                        ) : null}
+                        {prejuizo ? (
+                          <span className="block text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                            Valor abaixo do custo: promoção ou lançamento errado?
+                          </span>
+                        ) : abaixoTabela ? (
+                          <span className="block text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                            Abaixo da tabela ({formatarMoeda(l.precoTabela as number)}): desconto?
+                          </span>
+                        ) : null}
+                      </td>
                       <td className="py-2 pr-3">{l.grupo}</td>
-                      <td className="py-2 text-right">{formatarMoeda(l.valor)}</td>
+                      <td
+                        className={`py-2 text-right ${
+                          prejuizo ? "font-semibold text-rose-700 dark:text-rose-300" : abaixoTabela ? "font-semibold text-amber-700 dark:text-amber-300" : ""
+                        }`}
+                      >
+                        {formatarMoeda(l.valor)}
+                        {qtd > 1 ? <span className="block text-[11px] text-slate-500">{qtd} × {formatarMoeda(unitario)}</span> : null}
+                      </td>
+                      {tipo !== "agendados" ? (
+                        <td className="py-2 pl-3 text-right text-slate-600 dark:text-slate-300">
+                          {l.custo !== undefined ? formatarMoeda(l.custo) : "—"}
+                        </td>
+                      ) : null}
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
