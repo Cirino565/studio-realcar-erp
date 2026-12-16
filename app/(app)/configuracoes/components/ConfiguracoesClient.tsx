@@ -25,6 +25,7 @@ import {
   Save,
   Settings2,
   ShieldCheck,
+  Search,
   Sparkles,
   ClipboardList,
   Trash2,
@@ -351,6 +352,11 @@ function ordenarPorNome<T extends { nome: string }>(items: T[]) {
   );
 }
 
+// Busca de Configuracoes: compara sem acento e sem maiusculas.
+function textoBusca(texto: string) {
+  return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
 type AuxiliarListProps = {
   title: string;
   description: string;
@@ -362,6 +368,8 @@ type AuxiliarListProps = {
   onDelete: (id: number) => Promise<void>;
   // Botao "Ativar" para itens inativos.
   onReativar?: (id: number) => Promise<void>;
+  // Texto da busca do topo: filtra e abre a lista sozinha.
+  filtro?: string;
 };
 
 function AuxiliarList({
@@ -374,6 +382,7 @@ function AuxiliarList({
   onCreate,
   onDelete,
   onReativar,
+  filtro = "",
 }: AuxiliarListProps) {
   const [nome, setNome] = useState("");
   const [pendingId, setPendingId] = useState<number | null>(null);
@@ -387,6 +396,9 @@ function AuxiliarList({
     ? items.find((item) => chaveTexto(item.nome) === chaveTexto(nome))
     : undefined;
   const inativo = (status: string) => !/^ativ/i.test(status.trim());
+  const termo = textoBusca(filtro);
+  const itensVisiveis = termo ? items.filter((item) => textoBusca(item.nome).includes(termo)) : items;
+  const aberta = listaAberta || termo.length > 0;
 
   function adicionar() {
     const valor = nome.trim();
@@ -438,6 +450,8 @@ function AuxiliarList({
     });
   }
 
+  if (termo && itensVisiveis.length === 0) return null;
+
   return (
     <div className="rounded-[2rem] border border-white/[0.10] bg-white/[0.05] p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -485,15 +499,21 @@ function AuxiliarList({
         aria-expanded={listaAberta}
         className="mt-5 flex w-full items-center justify-between rounded-2xl border border-white/[0.10] bg-white/[0.04] px-4 py-3 text-sm font-semibold text-slate-200 transition hover:bg-white/[0.07]"
       >
-        <span>{listaAberta ? "Ocultar lista" : `Ver lista (${items.length})`}</span>
+        <span>
+          {termo
+            ? `${itensVisiveis.length} encontrado(s) para "${filtro.trim()}"`
+            : listaAberta
+              ? "Ocultar lista"
+              : `Ver lista (${items.length})`}
+        </span>
         <ChevronDown
-          className={`h-4 w-4 transition-transform ${listaAberta ? "rotate-180" : ""}`}
+          className={`h-4 w-4 transition-transform ${aberta ? "rotate-180" : ""}`}
         />
       </button>
 
-      <div className={`mt-3 grid gap-3 ${listaAberta ? "" : "hidden"}`}>
-        {items.length > 0 ? (
-          (ordenacaoAutomatica ? ordenarPorNome(items) : items).map((item) => (
+      <div className={`mt-3 grid gap-3 ${aberta ? "" : "hidden"}`}>
+        {itensVisiveis.length > 0 ? (
+          (ordenacaoAutomatica ? ordenarPorNome(itensVisiveis) : itensVisiveis).map((item) => (
             <div
               key={item.id}
               className="flex flex-col gap-3 rounded-3xl border border-white/[0.08] bg-[#111827]/70 p-4 sm:flex-row sm:items-center sm:justify-between"
@@ -548,6 +568,7 @@ type ServicosListProps = {
   items: ProcedimentoServicoView[];
   procedimentosInteresse: CadastroAuxiliarView[];
   usos: Record<number, number>;
+  filtro?: string;
 };
 
 function formatCurrencyInput(value: string) {
@@ -808,7 +829,7 @@ function ServicoCardEditor({
   );
 }
 
-function ServicosList({ items, procedimentosInteresse, usos }: ServicosListProps) {
+function ServicosList({ items, procedimentosInteresse, usos, filtro = "" }: ServicosListProps) {
   const [procedimentoSelecionado, setProcedimentoSelecionado] = useState("");
   const [duracao, setDuracao] = useState("1 hora");
   const [valor, setValor] = useState("");
@@ -819,8 +840,12 @@ function ServicosList({ items, procedimentosInteresse, usos }: ServicosListProps
   const [aviso, setAviso] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  const ativos = items.filter((item) => item.status === "Ativo");
-  const ocultos = items.filter((item) => item.status !== "Ativo");
+  const termo = textoBusca(filtro);
+  const comBusca = termo ? items.filter((item) => textoBusca(item.nome).includes(termo)) : items;
+  const ativos = comBusca.filter((item) => item.status === "Ativo");
+  const ocultos = comBusca.filter((item) => item.status !== "Ativo");
+  const aberta = listaAberta || termo.length > 0;
+  const ocultosVisiveis = ocultosAbertos || (termo.length > 0 && ocultos.length > 0);
 
   function alterarVisibilidade(item: ProcedimentoServicoView, visivel: boolean) {
     if (
@@ -1007,14 +1032,20 @@ function ServicosList({ items, procedimentosInteresse, usos }: ServicosListProps
         aria-expanded={listaAberta}
         className="mt-5 flex w-full items-center justify-between rounded-2xl border border-white/[0.10] bg-white/[0.04] px-4 py-3 text-sm font-semibold text-slate-200 transition hover:bg-white/[0.07]"
       >
-        <span>{listaAberta ? "Fechar lista" : `Ver serviços (${ativos.length})`}</span>
+        <span>
+          {termo
+            ? `${ativos.length} serviço(s) encontrado(s) para "${filtro.trim()}"`
+            : listaAberta
+              ? "Fechar lista"
+              : `Ver serviços (${ativos.length})`}
+        </span>
         <ChevronDown
-          className={`h-4 w-4 transition-transform ${listaAberta ? "rotate-180" : ""}`}
+          className={`h-4 w-4 transition-transform ${aberta ? "rotate-180" : ""}`}
         />
       </button>
 
       <div
-        className={`mt-3 grid gap-3 xl:grid-cols-2 ${listaAberta ? "" : "hidden"}`}
+        className={`mt-3 grid gap-3 xl:grid-cols-2 ${aberta ? "" : "hidden"}`}
       >
         {ativos.length > 0 ? (
           ordenarPorNome(ativos).map((item) => (
@@ -1046,9 +1077,9 @@ function ServicosList({ items, procedimentosInteresse, usos }: ServicosListProps
             <span>
               {ocultosAbertos ? "Fechar procedimentos ocultos" : `Procedimentos ocultos (${ocultos.length})`}
             </span>
-            <ChevronDown className={`h-4 w-4 transition-transform ${ocultosAbertos ? "rotate-180" : ""}`} />
+            <ChevronDown className={`h-4 w-4 transition-transform ${ocultosVisiveis ? "rotate-180" : ""}`} />
           </button>
-          <div className={`mt-3 grid gap-3 xl:grid-cols-2 ${ocultosAbertos ? "" : "hidden"}`}>
+          <div className={`mt-3 grid gap-3 xl:grid-cols-2 ${ocultosVisiveis ? "" : "hidden"}`}>
             {ordenarPorNome(ocultos).map((item) => (
               <ServicoCardEditor
                 key={item.id}
@@ -1085,6 +1116,8 @@ export default function ConfiguracoesClient({
   numerosIgnorados = [],
 }: Props) {
   const [activeTab, setActiveTab] = useState<ConfiguracoesTab>("clinica");
+  // Busca dos cadastros auxiliares (origens, interesses, motivos, servicos).
+  const [buscaAuxiliar, setBuscaAuxiliar] = useState("");
   const [form, setForm] = useState<SalvarConfiguracaoInput>(() =>
     buildInitialForm(configuracao),
   );
@@ -1863,8 +1896,20 @@ export default function ConfiguracoesClient({
                 </div>
               </div>
 
+              <div className="relative mb-5">
+                <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  value={buscaAuxiliar}
+                  onChange={(evento) => setBuscaAuxiliar(evento.target.value)}
+                  placeholder="Buscar serviço, procedimento, origem ou motivo (ex.: limpeza)"
+                  className="h-12 w-full rounded-2xl border border-white/[0.12] bg-white/[0.06] pl-11 pr-4 text-sm text-white outline-none focus:border-violet-400"
+                />
+              </div>
+
               <div className="grid gap-5 xl:grid-cols-2">
                 <AuxiliarList
+                  filtro={buscaAuxiliar}
                   title="Origens de cliente"
                   description="Opções do campo Origem no cadastro do cliente, como indicação, Google Ads ou busca orgânica."
                   items={origens}
@@ -1878,6 +1923,7 @@ export default function ConfiguracoesClient({
                 />
 
                 <AuxiliarList
+                  filtro={buscaAuxiliar}
                   title="Procedimentos de interesse"
                   description="Opções comerciais usadas no primeiro cadastro do cliente antes do procedimento clínico realizado."
                   items={procedimentosInteresse}
@@ -1892,6 +1938,7 @@ export default function ConfiguracoesClient({
                 />
 
                 <AuxiliarList
+                  filtro={buscaAuxiliar}
                   title="Motivos de perda de oportunidade"
                   description="Opções que aparecem ao encerrar uma oportunidade perdida no funil. Cadastre os motivos que realmente acontecem no seu dia a dia."
                   items={motivosPerda}
@@ -1905,6 +1952,7 @@ export default function ConfiguracoesClient({
                 <NumerosIgnorados itens={numerosIgnorados} />
 
                 <ServicosList
+                  filtro={buscaAuxiliar}
                   items={servicos}
                   procedimentosInteresse={procedimentosInteresse}
                   usos={usosServicos}
