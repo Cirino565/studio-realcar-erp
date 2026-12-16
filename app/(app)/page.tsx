@@ -4,6 +4,7 @@ import { formatarMoeda } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import { decodificarMensagemModelo } from "@/lib/mensagem-modelo.server";
 import { janelaConfirmacao } from "@/lib/janela-confirmacao";
+import { idsMarcadosHoje } from "@/lib/marcado-agora";
 import {
   buildClientWhatsAppMessage,
   buildWhatsAppMessage,
@@ -441,7 +442,7 @@ export default async function Home() {
 
   // Mensagens do Dashboard ja enviadas (botao fica cinza) e trava de 15 dias
   // do aniversario (quem recebeu retorno/promocao ha pouco). Consultas pequenas.
-  const [enviadasDashboard, chamadasAniversario] = await Promise.all([
+  const [enviadasDashboard, chamadasAniversario, marcadosHoje] = await Promise.all([
     aniversariantesHoje.length + posAtendimento.length + confirmacoesAmanha.length > 0
       ? prisma.comunicacaoRegistro.findMany({
           where: {
@@ -472,6 +473,8 @@ export default async function Home() {
       aniversariantesHoje.map((cliente) => cliente.id),
       { ignorar: ["Aniversário"], agora },
     ),
+    // Marcados hoje: nao recebem a confirmacao (acabaram de combinar o horario).
+    confirmacoesAmanha.length > 0 ? idsMarcadosHoje(confirmacoesAmanha, inicioHoje) : Promise.resolve(new Set<number>()),
   ]);
   const aniversarioEnviado = new Set(
     enviadasDashboard.filter((item) => item.categoria === "Aniversário").map((item) => item.clienteId),
@@ -513,6 +516,7 @@ export default async function Home() {
     clienteId: agendamento.cliente.id,
     telefone: agendamento.cliente.whatsapp || agendamento.cliente.telefone || null,
     enviada: confirmacaoEnviada.has(agendamento.id),
+    marcadaHoje: marcadosHoje.has(agendamento.id) && !confirmacaoEnviada.has(agendamento.id),
     cliente: agendamento.cliente.nome,
     procedimento: formatarProcedimentoAgendamento(agendamento),
     horario: horarioConfirmacao(agendamento.data),

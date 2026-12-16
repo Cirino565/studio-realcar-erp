@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { janelaConfirmacao } from "@/lib/janela-confirmacao";
+import { idsMarcadosHoje } from "@/lib/marcado-agora";
 import { lerProcedimentosExtras, nomesParaMensagem } from "@/lib/procedimentos-extras";
 import {
   enviarConfirmacaoWhatsapp,
@@ -10,6 +11,7 @@ import {
 // Confirmacao da vespera enviada sozinha pelo WhatsApp oficial.
 // Usa a mesma regra do "Confirmar amanha" do Dashboard (no sabado ja vao os
 // de segunda; feriado pula) e o mesmo registro: quem recebeu fica cinza la.
+// Horario marcado (ou remarcado) hoje nao recebe: a cliente acabou de combinar.
 
 const FUSO = "America/Sao_Paulo";
 const CATEGORIA = "Confirmação de agendamento";
@@ -74,7 +76,7 @@ export async function enviarConfirmacoesPendentes() {
     if (jaTestou > 0) return { enviados: 0, motivo: "teste já enviado hoje" };
   }
 
-  const agendamentos = await prisma.agendamento.findMany({
+  const todos = await prisma.agendamento.findMany({
     where: {
       data: { gte: inicio, lt: fim },
       status: "Agendado",
@@ -93,11 +95,15 @@ export async function enviarConfirmacoesPendentes() {
       procedimentosExtras: true,
       naturezaAtendimento: true,
       clienteId: true,
+      createdAt: true,
       cliente: { select: { nome: true, whatsapp: true, telefone: true } },
     },
     orderBy: { data: "asc" },
-    take: modo === "teste" ? 1 : LIMITE_POR_RODADA,
+    take: LIMITE_POR_RODADA,
   });
+  // Marcado hoje para o proximo dia de atendimento: nao confirma.
+  const marcadosHoje = todos.length > 0 ? await idsMarcadosHoje(todos, inicioDia(hojeISO)) : new Set<number>();
+  const agendamentos = todos.filter((item) => !marcadosHoje.has(item.id)).slice(0, modo === "teste" ? 1 : LIMITE_POR_RODADA);
 
   if (modo === "teste" && agendamentos.length === 0) {
     console.log("[whatsapp] teste: nenhum agendamento 'Agendado' para o próximo dia de atendimento");

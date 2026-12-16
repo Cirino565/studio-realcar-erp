@@ -91,6 +91,7 @@ import type {
   MarketingResumo,
   MarketingServico,
 } from "../types";
+import { servicoDoInteresse } from "@/lib/procedimento-do-interesse";
 import { CAMPANHA_CANAIS, CAMPANHA_STATUS, LEAD_ETAPAS } from "../types";
 import {
   calcularMetricasPeriodo,
@@ -4394,6 +4395,9 @@ function AgendarAvaliacaoModal({
   onSuccess: () => void;
 }) {
   const avaliacao = servicos.find((servico) => normalizarTexto(servico.nome) === "avaliacao") || servicos[0];
+  // Lead do anuncio "Limpeza de pele": ja abre com Limpeza de pele (nao Avaliacao).
+  const doInteresse = lead ? servicoDoInteresse(lead.interesse, servicos) : null;
+  const servicoPadraoLead = doInteresse || avaliacao;
   const [profissionalId, setProfissionalId] = useState("");
   const [servicoId, setServicoId] = useState("");
   const [data, setData] = useState(hojeInput());
@@ -4419,7 +4423,7 @@ function AgendarAvaliacaoModal({
 
   useEffect(() => {
     if (!lead) return;
-    const servicoInicial = avaliacao;
+    const servicoInicial = servicoPadraoLead;
     setProfissionalId(profissionais[0]?.id ? String(profissionais[0].id) : "");
     setServicoId(servicoInicial?.id ? String(servicoInicial.id) : "");
     setData(hojeInput());
@@ -4428,7 +4432,8 @@ function AgendarAvaliacaoModal({
     setValor(String(servicoInicial?.valorPadrao || 0));
     setSinalPago(false);
     setErro(null);
-  }, [lead, profissionais, avaliacao]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lead, profissionais, servicoPadraoLead?.id]);
 
   useEffect(() => {
     if (!lead || !profissionalId || !data) {
@@ -4552,6 +4557,11 @@ function AgendarAvaliacaoModal({
               <option value="">Selecione</option>
               {servicos.map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}
             </select>
+            {doInteresse && String(doInteresse.id) === servicoId ? (
+              <span className="text-xs font-normal text-emerald-700 dark:text-emerald-300">Preenchido pelo interesse do lead. Troque se for outro.</span>
+            ) : lead.interesse && !doInteresse ? (
+              <span className="text-xs font-normal text-amber-700 dark:text-amber-300">Interesse do lead: {lead.interesse}. Confira o serviço.</span>
+            ) : null}
           </label>
         </div>
         <div className="grid gap-4 sm:grid-cols-3"><Input label="Data" type="date" min={hojeInput()} value={data} onChange={setData} /><Input label="Duração, min" type="number" min="15" step="5" value={duracao} onChange={setDuracao} /><Input label="Valor" type="number" min="0" step="0.01" value={valor} onChange={setValor} /></div>

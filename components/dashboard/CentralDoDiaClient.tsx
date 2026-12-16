@@ -12,6 +12,8 @@ type ConfirmacaoItem = {
   telefone: string | null;
   /** A mensagem de confirmacao ja foi aberta no WhatsApp. */
   enviada: boolean;
+  /** Marcada (ou remarcada) hoje: nao recebe confirmacao, acabou de combinar. */
+  marcadaHoje?: boolean;
   cliente: string;
   procedimento: string;
   horario: string;
@@ -102,8 +104,9 @@ export default function CentralDoDiaClient({
         const automatico = envioAutomaticoHora !== null;
         // Com o automatico ligado, o botao manual so aparece para quem nao
         // recebeu ate 1h depois do horario de envio.
-        const naoSaiu = automatico && !enviada && envioAutomaticoAtrasado;
-        const mostrarBotao = !automatico || naoSaiu;
+        const marcadaHoje = Boolean(item.marcadaHoje) && !enviada;
+        const naoSaiu = automatico && !enviada && !marcadaHoje && envioAutomaticoAtrasado;
+        const mostrarBotao = !marcadaHoje && (!automatico || naoSaiu);
         return (
         <div
           key={item.id}
@@ -134,7 +137,11 @@ export default function CentralDoDiaClient({
               </div>
             </div>
 
-            {enviada ? (
+            {marcadaHoje ? (
+              <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-emerald-700">
+                Marcada hoje
+              </span>
+            ) : enviada ? (
               <span className="shrink-0 rounded-full bg-sky-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-sky-700">
                 Aguardando resposta
               </span>
@@ -154,7 +161,11 @@ export default function CentralDoDiaClient({
           <div className="mt-3 grid grid-cols-2 gap-2">
             {!mostrarBotao ? (
               <div className="flex min-h-10 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-center text-[11px] font-bold text-slate-500">
-                {enviada ? "Enviada automática" : `Sai sozinha às ${envioAutomaticoHora}h`}
+                {marcadaHoje
+                  ? "Marcada hoje: não precisa confirmar"
+                  : enviada
+                    ? "Enviada automática"
+                    : `Sai sozinha às ${envioAutomaticoHora}h`}
               </div>
             ) : (
             <WhatsAppEnviado

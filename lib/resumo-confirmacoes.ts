@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { agoraSaoPaulo, inicioDia, primeiroNome } from "@/lib/aniversario-automatico";
 import { diaSemAtendimento, janelaConfirmacao } from "@/lib/janela-confirmacao";
+import { idsMarcadosHoje } from "@/lib/marcado-agora";
 import { enviarPush } from "@/lib/push";
 
 // Aviso das 17h no celular da equipe: quem do proximo dia de atendimento ainda
@@ -27,7 +28,7 @@ export async function enviarResumoDasConfirmacoes(agora: Date = new Date()) {
   if (jaEnviou > 0) return { enviado: false, motivo: "já enviado hoje" };
 
   const janela = janelaConfirmacao(hojeISO);
-  const horarios = await prisma.agendamento.findMany({
+  const todosHorarios = await prisma.agendamento.findMany({
     where: {
       data: { gte: inicioDia(janela.inicioISO), lt: inicioDia(janela.fimExclusivoISO) },
       status: { in: ["Agendado", "Confirmado"] },
@@ -35,9 +36,12 @@ export async function enviarResumoDasConfirmacoes(agora: Date = new Date()) {
       // Sem mensagem automatica: ninguem espera a confirmacao pelo WhatsApp.
       semMensagemAutomatica: false,
     },
-    select: { data: true, status: true, cliente: { select: { nome: true } } },
+    select: { id: true, data: true, status: true, createdAt: true, cliente: { select: { nome: true } } },
     orderBy: { data: "asc" },
   });
+  // Marcado hoje: nao recebeu confirmacao (acabou de combinar), entao nao conta.
+  const marcadosHoje = todosHorarios.length > 0 ? await idsMarcadosHoje(todosHorarios, inicioDia(hojeISO)) : new Set<number>();
+  const horarios = todosHorarios.filter((item) => !marcadosHoje.has(item.id));
 
   const faltam = horarios.filter((item) => item.status === "Agendado");
   const total = horarios.length;
