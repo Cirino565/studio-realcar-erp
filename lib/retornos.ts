@@ -4,8 +4,10 @@
  * Junta as duas regras que antes ficavam separadas:
  *  - procedimento COM prazo de retorno (Configuracoes > servicos): entra quando
  *    passou o prazo desde a ultima vez daquele procedimento;
- *  - procedimento SEM prazo: entra quando a cliente esta ha mais de 60 dias sem
- *    nenhuma visita (era o quadro "Reativacao" do Painel).
+ *  - procedimento CADASTRADO com o prazo em branco: NUNCA chama (o campo diz
+ *    "Vazio = nao chama");
+ *  - procedimento que nao esta no cadastro (nome antigo/diferente): entra quando
+ *    a cliente esta ha mais de 60 dias sem nenhuma visita.
  *
  * Fica de fora quem tem horario marcado (de hoje em diante), cliente inativa,
  * quem esta "em espera" (ja recebeu, vai marcar, mais tarde, nao quer mais) e
@@ -96,16 +98,24 @@ type Candidata = {
   procedimentos: ProcedimentoAtrasado[];
 };
 
+// Chave sem acento/maiuscula: "Criolipólise" na agenda acha "criolipolise" no cadastro.
+function chaveNome(nome: string) {
+  return nome.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
 async function calcular(agora: Date) {
-  const procedimentosComRetorno = await prisma.procedimentoServico.findMany({
-    where: { intervaloRetornoDias: { not: null } },
+  const procedimentosCadastrados = await prisma.procedimentoServico.findMany({
     select: { nome: true, intervaloRetornoDias: true },
   });
 
   const intervaloPorProcedimento = new Map<string, number>();
-  for (const item of procedimentosComRetorno) {
+  // Cadastrados com o prazo em branco: a pessoa decidiu nao chamar.
+  const semLembrete = new Set<string>();
+  for (const item of procedimentosCadastrados) {
     if (item.intervaloRetornoDias && item.intervaloRetornoDias > 0) {
-      intervaloPorProcedimento.set(item.nome, item.intervaloRetornoDias);
+      intervaloPorProcedimento.set(chaveNome(item.nome), item.intervaloRetornoDias);
+    } else {
+      semLembrete.add(chaveNome(item.nome));
     }
   }
 
@@ -184,7 +194,8 @@ async function calcular(agora: Date) {
     const procedimentos: ProcedimentoAtrasado[] = [];
 
     for (const [nome, ultimaVez] of item.porProcedimento) {
-      const prazo = intervaloPorProcedimento.get(nome);
+      const prazo = intervaloPorProcedimento.get(chaveNome(nome));
+      if (!prazo && semLembrete.has(chaveNome(nome))) continue;
       const diasAtraso = prazo
         ? diasEntre(agora, ultimaVez) - prazo
         : diasSemVisita - DIAS_SEM_VISITA_PADRAO;
@@ -331,7 +342,7 @@ export async function listarRetornos(agora: Date = new Date()) {
             procedure: procedimentoMensagem,
             lastVisit: principal.ultimaVez,
             // Prazo cadastrado no procedimento (ex.: limpeza 45 dias).
-            intervaloDias: intervaloPorProcedimento.get(principal.nome) ?? null,
+            intervaloDias: intervaloPorProcedimento.get(chaveNome(principal.nome)) ?? null,
           });
     const numero = (cliente.whatsapp || cliente.telefone || "").trim();
 

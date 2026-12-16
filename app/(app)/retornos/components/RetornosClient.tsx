@@ -285,8 +285,9 @@ export default function RetornosClient({
             </h1>
 
             <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-400">
-              Clientes que já passaram do prazo de retorno do procedimento (ou
-              estão há mais de 60 dias sem visita) e não têm horário marcado.
+              Clientes que já passaram do prazo de retorno do procedimento e não
+              têm horário marcado. Procedimento com o prazo em branco não chama
+              ninguém.
               Quem recebeu qualquer mensagem de chamada nos últimos 15 dias
               (retorno, aniversário ou promoção) espera antes de entrar de novo.
             </p>
