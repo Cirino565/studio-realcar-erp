@@ -91,27 +91,43 @@ export function gerarAvisos(ranking: LinhaRanking[]): AvisoDecisao[] {
     });
   }
 
-  if (comHora.length >= 2) {
-    const horas = comHora.reduce((soma, item) => soma + item.quantidade * (item.duracaoMin / 60), 0);
-    const media = comHora.reduce((soma, item) => soma + (item.sobraPorHora as number) * item.quantidade * (item.duracaoMin / 60), 0) / horas;
-    const maisSai = [...comHora].sort((a, b) => b.quantidade - a.quantidade)[0];
-    const sobraHora = maisSai.sobraPorHora as number;
-    if (sobraHora < media * 0.85) {
-      const precoParaMedia = media * (maisSai.duracaoMin / 60) + maisSai.custoMedio;
+  // Vendido abaixo do custo de produto: avisa sempre, mesmo com 1 ou 2 casos.
+  for (const item of ranking) {
+    if (!item.pacote && item.sobraPorAtendimento < 0) {
       avisos.push({
         tipo: "preco",
-        titulo: `${maisSai.nome}: sai muito, mas rende menos por hora`,
-        texto: `É o que mais sai (${maisSai.quantidade} no período), mas sobram ${moeda(sobraHora)} por hora de trabalho, contra ${moeda(media)} por hora na média dos procedimentos. Para render como a média, o preço precisaria ficar perto de ${moeda(precoParaMedia)} (hoje a média paga é ${moeda(maisSai.precoMedio)}). Antes de mudar, confira se o tempo cadastrado (${maisSai.duracaoMin} min) é o real.`,
+        titulo: `${item.nome}: saindo abaixo do custo`,
+        texto: `Média paga ${moeda(item.precoMedio)}, mas o custo de produto é ${moeda(item.custoMedio)}: cada atendimento sai ${moeda(-item.sobraPorAtendimento)} no prejuízo, sem contar o tempo. Confira o preço cobrado e se o custo cadastrado está certo (ex.: custo de um kit inteiro lançado em cada sessão).`,
       });
     }
+  }
+
+  // Compara cada um com a MEDIA DOS OUTROS (o que mais sai nao puxa a media para si).
+  const mediaDosOutros = (id: number) => {
+    const outros = comHora.filter((item) => item.id !== id);
+    const horas = outros.reduce((soma, item) => soma + item.quantidade * (item.duracaoMin / 60), 0);
+    if (outros.length === 0 || horas <= 0) return null;
+    return outros.reduce((soma, item) => soma + (item.sobraPorHora as number) * item.quantidade * (item.duracaoMin / 60), 0) / horas;
+  };
+
+  if (comHora.length >= 2) {
+    const maisSai = [...comHora].sort((a, b) => b.quantidade - a.quantidade)[0];
     for (const item of comHora) {
-      if (item.id === maisSai.id) continue;
+      const media = mediaDosOutros(item.id);
       const hora = item.sobraPorHora as number;
-      if (hora < media * 0.6) {
+      if (media === null || hora < 0) continue;
+      if (item.id === maisSai.id && hora < media * 0.9) {
+        const precoParaMedia = media * (item.duracaoMin / 60) + item.custoMedio;
+        avisos.push({
+          tipo: "preco",
+          titulo: `${item.nome}: sai muito, mas rende menos por hora`,
+          texto: `É o que mais sai (${item.quantidade} no período), mas sobram ${moeda(hora)} por hora de trabalho, contra ${moeda(media)} por hora na média dos outros procedimentos. Para render como eles, o preço precisaria ficar perto de ${moeda(precoParaMedia)} (hoje a média paga é ${moeda(item.precoMedio)}). Antes de mudar, confira se o tempo cadastrado (${item.duracaoMin} min) é o real.`,
+        });
+      } else if (item.id !== maisSai.id && hora < media * 0.6) {
         avisos.push({
           tipo: "preco",
           titulo: `${item.nome}: rende bem menos por hora`,
-          texto: `Sobram ${moeda(hora)} por hora, contra ${moeda(media)} na média. Vale rever o preço ou o tempo cadastrado (${item.duracaoMin} min).`,
+          texto: `Sobram ${moeda(hora)} por hora, contra ${moeda(media)} na média dos outros. Vale rever o preço ou o tempo cadastrado (${item.duracaoMin} min).`,
         });
       }
     }
@@ -137,7 +153,7 @@ export function gerarAvisos(ranking: LinhaRanking[]): AvisoDecisao[] {
     });
   }
 
-  return avisos.slice(0, 5);
+  return avisos.slice(0, 6);
 }
 
 export async function obterRankingProcedimentos(inicio: string, fim: string) {
