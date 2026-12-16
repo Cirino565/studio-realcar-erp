@@ -12,7 +12,7 @@ import { prisma } from "@/lib/prisma";
 
 export const DIAS_ENTRE_CHAMADAS = 15;
 
-export const CATEGORIAS_CHAMADA = ["Reativação", "Aniversário", "Promoção", "Pacote"] as const;
+export const CATEGORIAS_CHAMADA = ["Reativação", "Aniversário", "Promoção", "Pacote", "Remarcação"] as const;
 
 const UM_DIA_MS = 24 * 60 * 60 * 1000;
 
@@ -65,6 +65,7 @@ function rotuloCategoria(categoria: string) {
   if (categoria === "Aniversário") return "aniversário";
   if (categoria === "Promoção") return "promoção";
   if (categoria === "Pacote") return "sessões do pacote";
+  if (categoria === "Remarcação") return "remarcar";
   return categoria.toLowerCase();
 }
 

@@ -329,3 +329,62 @@ export async function encerrarRemarcacao(dados: { agendamentoId: number; sinal?:
   revalidar();
   return { ok: true as const };
 }
+
+/**
+ * Lista "Para remarcar": como chamar esta cliente.
+ *  - "CHAMAR_EM" + data (AAAA-MM-DD): some da lista ate o dia; no dia volta e,
+ *    com o envio automatico ligado, sai o "Vamos remarcar?";
+ *  - "ELA_CHAMA": nenhuma mensagem automatica de remarcar;
+ *  - "VOLTAR": volta para a regra normal.
+ */
+export async function definirChamadaRemarcacao(dados: {
+  agendamentoId: number;
+  escolha: "CHAMAR_EM" | "ELA_CHAMA" | "VOLTAR";
+  data?: string;
+}) {
+  const usuario = await requirePermission("agenda.gerenciar");
+  const id = Number(dados.agendamentoId);
+  const agendamento = await prisma.agendamento.findUnique({
+    where: { id },
+    select: { id: true, aguardandoRemarcacao: true, cliente: { select: { nome: true } } },
+  });
+  if (!agendamento || !agendamento.aguardandoRemarcacao) throw new Error("Este agendamento não está na lista para remarcar.");
+
+  let chamarEm: Date | null = null;
+  if (dados.escolha === "CHAMAR_EM") {
+    const texto = String(dados.data || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(texto)) throw new Error("Escolha a data para chamar.");
+    chamarEm = new Date(`${texto}T00:00:00-03:00`);
+    const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+    if (Number.isNaN(chamarEm.getTime()) || texto <= hoje) throw new Error("Escolha uma data a partir de amanhã.");
+  }
+
+  await prisma.agendamento.update({
+    where: { id },
+    data:
+      dados.escolha === "CHAMAR_EM"
+        ? { remarcarChamarEm: chamarEm, remarcarElaChama: false, remarcarMensagemEm: null }
+        : dados.escolha === "ELA_CHAMA"
+          ? { remarcarChamarEm: null, remarcarElaChama: true }
+          : { remarcarChamarEm: null, remarcarElaChama: false },
+  });
+
+  await prisma.auditoria.create({
+    data: {
+      modulo: "Agenda",
+      acao: "Para remarcar: como chamar",
+      entidade: "Agendamento",
+      entidadeId: String(id),
+      usuario: usuario.email,
+      detalhes:
+        dados.escolha === "CHAMAR_EM"
+          ? `${agendamento.cliente.nome}: chamar em ${dados.data}.`
+          : dados.escolha === "ELA_CHAMA"
+            ? `${agendamento.cliente.nome}: ela vai chamar.`
+            : `${agendamento.cliente.nome}: voltou para a lista.`,
+    },
+  });
+
+  revalidar();
+  return { ok: true as const };
+}

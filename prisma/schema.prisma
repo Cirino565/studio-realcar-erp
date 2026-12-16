@@ -175,6 +175,11 @@ model Agendamento {
   // valor e duracao do agendamento sao o TOTAL da visita.
   procedimentosExtras  String?
   desmarcadoEm         DateTime?
+  // Para remarcar: "Chamar em" (some da lista ate a data), "Ela vai chamar"
+  // (nenhuma mensagem automatica) e quando saiu a mensagem automatica.
+  remarcarChamarEm     DateTime?
+  remarcarElaChama     Boolean       @default(false)
+  remarcarMensagemEm   DateTime?
   // Pre-reserva (horario combinado no fim do atendimento, ainda sem
   // confirmacao): PENDENTE, CONFIRMADA ou LIBERADA. Nulo = agendamento normal.
   preReserva           String?

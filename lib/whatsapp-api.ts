@@ -812,3 +812,92 @@ export async function enviarPreReservaWhatsapp(dados: {
     return { ok: false as const, erro: "Sem resposta da Telnyx.", template };
   }
 }
+
+// ---------------------------------------------------------------------------
+// "Vamos remarcar?" para quem desmarcou/faltou e ficou de remarcar (lista
+// "Para remarcar" da Agenda). Botoes: Quero remarcar / Agora nao.
+//
+//   WHATSAPP_LEMBRETE_REMARCAR   desligado (padrao) | teste | ligado
+//   WHATSAPP_TEMPLATE_REMARCAR   nome do modelo (padrao lembrete_remarcar)
+
+export const TEMPLATE_REMARCAR = "lembrete_remarcar";
+
+export function modoLembreteRemarcar(): ModoConfirmacao {
+  if (!process.env.TELNYX_API_KEY || !process.env.WHATSAPP_NUMERO_STUDIO) return "desligado";
+  const modo = (process.env.WHATSAPP_LEMBRETE_REMARCAR || "").trim().toLowerCase();
+  if (modo === "ligado") return "ligado";
+  if (modo === "teste" && process.env.WHATSAPP_TELEFONE_TESTE) return "teste";
+  return "desligado";
+}
+
+export function templateDoRemarcar() {
+  return (process.env.WHATSAPP_TEMPLATE_REMARCAR || "").trim() || TEMPLATE_REMARCAR;
+}
+
+export async function enviarLembreteRemarcarWhatsapp(dados: {
+  /** 0 no modo teste. */
+  agendamentoId: number;
+  telefone: string;
+  primeiroNome: string;
+  procedimento: string;
+}) {
+  const chave = process.env.TELNYX_API_KEY;
+  const de = telefoneInternacional(process.env.WHATSAPP_NUMERO_STUDIO);
+  const para = telefoneInternacional(dados.telefone);
+  const template = templateDoRemarcar();
+  if (!chave || !de) return { ok: false as const, erro: "WhatsApp automático não configurado.", template };
+  if (!para) return { ok: false as const, erro: "Telefone inválido.", template };
+
+  const perfil = (process.env.TELNYX_MESSAGING_PROFILE_ID || "").trim();
+  const corpo = {
+    from: de,
+    to: para,
+    ...(perfil ? { messaging_profile_id: perfil } : {}),
+    whatsapp_message: {
+      type: "template",
+      template: {
+        name: template,
+        language: { policy: "deterministic", code: "pt_BR" },
+        components: [
+          {
+            type: "body",
+            parameters: [
+              { type: "text", text: textoVariavel(dados.primeiroNome) },
+              { type: "text", text: textoVariavel(dados.procedimento) },
+            ],
+          },
+          {
+            type: "button",
+            sub_type: "quick_reply",
+            index: 0,
+            parameters: [{ type: "payload", payload: `REMARCAR_SIM:${dados.agendamentoId}` }],
+          },
+          {
+            type: "button",
+            sub_type: "quick_reply",
+            index: 1,
+            parameters: [{ type: "payload", payload: `REMARCAR_DEPOIS:${dados.agendamentoId}` }],
+          },
+        ],
+      },
+    },
+  };
+
+  try {
+    const resposta = await fetch(URL_TELNYX, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" },
+      body: JSON.stringify(corpo),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!resposta.ok) {
+      const texto = (await resposta.text().catch(() => "")).slice(0, 500);
+      console.error("[whatsapp] lembrete de remarcar recusado", resposta.status, texto);
+      return { ok: false as const, erro: `Telnyx respondeu ${resposta.status}.`, template };
+    }
+    return { ok: true as const, template };
+  } catch (erro) {
+    console.error("[whatsapp] falha no lembrete de remarcar", erro);
+    return { ok: false as const, erro: "Sem resposta da Telnyx.", template };
+  }
+}

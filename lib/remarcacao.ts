@@ -2,6 +2,8 @@ import type { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
 import { motivoDesmarque } from "@/lib/motivo-desmarque";
+import { clientesComPacote, diaDaMensagem } from "@/lib/remarcar-automatico";
+import { modoLembreteRemarcar } from "@/lib/whatsapp-api";
 
 /**
  * Remarcacao de agendamentos desmarcados.
@@ -30,7 +32,21 @@ export type RemarcacaoPendente = {
   valorSinal: number;
   /** O que foi escrito ao desmarcar (motivo). */
   motivo: string | null;
+  /** ATIVO = na lista; PROGRAMADO = "Chamar em" para frente; ELA_CHAMA = "Ela vai chamar". */
+  grupo: "ATIVO" | "PROGRAMADO" | "ELA_CHAMA";
+  /** "Chamar em" (ISO), quando escolhido. */
+  chamarEm: string | null;
+  /** Uma linha curta do que vai acontecer ("Mensagem automática sai dia 21/12"). */
+  situacao: string | null;
 };
+
+function diaMes(data: Date) {
+  return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" }).format(data);
+}
+
+function diaISOSaoPaulo(data: Date) {
+  return data.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+}
 
 export function horasAteOHorario(data: Date, agora: Date = new Date()) {
   return (data.getTime() - agora.getTime()) / 3_600_000;
@@ -67,11 +83,49 @@ export async function listarRemarcacoesPendentes(): Promise<RemarcacaoPendente[]
       valorSinal: true,
       sinalLancamentoId: true,
       observacoes: true,
+      semMensagemAutomatica: true,
+      remarcarChamarEm: true,
+      remarcarElaChama: true,
+      remarcarMensagemEm: true,
       cliente: { select: { nome: true, telefone: true, whatsapp: true } },
     },
   });
 
+  const agora = new Date();
+  const hojeISO = diaISOSaoPaulo(agora);
+  const automatico = modoLembreteRemarcar() === "ligado";
+  const comPacote = await clientesComPacote(Array.from(new Set(itens.map((item) => item.clienteId))));
+
+  function situacaoDe(item: (typeof itens)[number]): Pick<RemarcacaoPendente, "grupo" | "situacao"> {
+    if (item.remarcarElaChama) return { grupo: "ELA_CHAMA", situacao: "Ela vai chamar: nenhuma mensagem automática" };
+    const programado = item.remarcarChamarEm && diaISOSaoPaulo(item.remarcarChamarEm) > hojeISO;
+    if (programado) {
+      return { grupo: "PROGRAMADO", situacao: `Chamar em ${diaMes(item.remarcarChamarEm!)}` };
+    }
+    if (item.remarcarMensagemEm) {
+      return { grupo: "ATIVO", situacao: `Mensagem enviada dia ${diaMes(item.remarcarMensagemEm)}: aguardando resposta` };
+    }
+    if (item.remarcarChamarEm) {
+      return {
+        grupo: "ATIVO",
+        situacao: automatico && !item.semMensagemAutomatica ? "Dia de chamar: mensagem automática sai hoje" : "Dia de chamar: hoje",
+      };
+    }
+    if (comPacote.has(item.clienteId)) return { grupo: "ATIVO", situacao: "Tem pacote: quem chama é o lembrete do pacote" };
+    if (!automatico || item.semMensagemAutomatica || !(item.cliente.whatsapp || item.cliente.telefone)) {
+      return { grupo: "ATIVO", situacao: null };
+    }
+    const dia = diaDaMensagem(item, agora);
+    if (!dia) return { grupo: "ATIVO", situacao: "Sem mensagem automática (desmarcou há mais de 30 dias)" };
+    return {
+      grupo: "ATIVO",
+      situacao: diaISOSaoPaulo(dia) <= hojeISO ? "Mensagem automática sai hoje" : `Mensagem automática sai dia ${diaMes(dia)}`,
+    };
+  }
+
   return itens.map((item) => ({
+    ...situacaoDe(item),
+    chamarEm: item.remarcarChamarEm?.toISOString() ?? null,
     id: item.id,
     clienteId: item.clienteId,
     clienteNome: item.cliente.nome,

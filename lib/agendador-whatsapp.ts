@@ -4,6 +4,7 @@ import { enviarConfirmacoesPendentes } from "@/lib/confirmacao-automatica";
 import { enviarLembretesDeConfirmacao } from "@/lib/confirmacao-lembrete";
 import { enviarLembretesPacotePendentes } from "@/lib/pacote-lembrete";
 import { enviarPreReservasPendentes } from "@/lib/pre-reserva-automatica";
+import { enviarLembretesRemarcar } from "@/lib/remarcar-automatico";
 import { enviarResumoDasConfirmacoes } from "@/lib/resumo-confirmacoes";
 import { enviarSaudadesPendentes } from "@/lib/saudade-automatica";
 import {
@@ -11,6 +12,7 @@ import {
   modoAvaliacao,
   modoConfirmacaoAutomatica,
   modoLembreteConfirmacao,
+  modoLembreteRemarcar,
   modoLembretePacote,
   modoPreReserva,
   modoSaudade,
@@ -38,9 +40,16 @@ export function iniciarAgendadorWhatsapp() {
     const avaliacaoLigada = modoAvaliacao() !== "desligado";
     const saudadeLigada = modoSaudade() !== "desligado";
     const preReservaLigada = modoPreReserva() !== "desligado";
+    const remarcarLigado = modoLembreteRemarcar() !== "desligado";
     if (
       rodando ||
-      (!confirmacaoLigada && !aniversarioLigado && !pacoteLigado && !avaliacaoLigada && !saudadeLigada && !preReservaLigada)
+      (!confirmacaoLigada &&
+        !aniversarioLigado &&
+        !pacoteLigado &&
+        !avaliacaoLigada &&
+        !saudadeLigada &&
+        !preReservaLigada &&
+        !remarcarLigado)
     )
       return;
     rodando = true;
@@ -112,6 +121,18 @@ export function iniciarAgendadorWhatsapp() {
           }
         } catch (erro) {
           console.error("[whatsapp] erro na rodada de pedidos de avaliação", erro);
+        }
+      }
+      // "Vamos remarcar?" antes do Saudade (a cliente que ficou de remarcar
+      // vem primeiro; a trava de 15 dias evita as duas no mesmo periodo).
+      if (remarcarLigado) {
+        try {
+          const resultado = await enviarLembretesRemarcar();
+          if (resultado.enviados > 0) {
+            console.log(`[whatsapp] lembretes de remarcar enviados: ${resultado.enviados} (${resultado.motivo})`);
+          }
+        } catch (erro) {
+          console.error("[whatsapp] erro na rodada de lembretes de remarcar", erro);
         }
       }
       // Por ultimo: o Saudade respeita a trava de 15 dias, entao quem recebeu

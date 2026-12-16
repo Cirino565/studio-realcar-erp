@@ -105,9 +105,13 @@ export async function processarEventoWhatsapp(corpo: string) {
   let acao = "registrado";
   let agendamentoId: number | null = null;
 
-  const respostaAniversario = recebida && telefone ? await tratarBotaoAniversario(corpo, telefone) : null;
+  const respostaRemarcar = recebida && telefone ? await tratarBotaoRemarcar(corpo, telefone) : null;
+  const respostaAniversario =
+    !respostaRemarcar && recebida && telefone ? await tratarBotaoAniversario(corpo, telefone) : null;
 
-  if (respostaAniversario) {
+  if (respostaRemarcar) {
+    acao = respostaRemarcar;
+  } else if (respostaAniversario) {
     acao = respostaAniversario;
   } else if (recebida) {
     // O formato do clique no botao muda conforme a plataforma: procura o codigo
@@ -281,6 +285,109 @@ async function pedirRemarcacao(agendamento: AgendamentoResposta) {
     tag: `remarcar-${agendamento.id}`,
   }).catch(() => undefined);
   return "pediu para remarcar (equipe avisada)";
+}
+
+// ---------------------------------------------------------------------------
+// Botoes do "Vamos remarcar?" (lista Para remarcar da Agenda).
+
+/**
+ * "Quero remarcar": avisa no celular da equipe. "Agora nao": a cliente passa
+ * para "Ela vai chamar" (nenhuma mensagem automatica de remarcar). Devolve
+ * null quando o aviso nao e desses botoes.
+ */
+async function tratarBotaoRemarcar(corpo: string, telefone: string): Promise<string | null> {
+  const codigo = corpo.match(/\b(REMARCAR_SIM|REMARCAR_DEPOIS):(\d{1,9})\b/);
+  let pedido: "SIM" | "DEPOIS" | null = codigo ? (codigo[1] === "REMARCAR_SIM" ? "SIM" : "DEPOIS") : null;
+  const conteudo = normalizar(corpo);
+  const porTexto = !pedido;
+  if (!pedido) {
+    if (/"(text|title|body)"\s*:\s*"quero remarcar"/.test(conteudo)) pedido = "SIM";
+    else if (/"(text|title|body)"\s*:\s*"agora nao"/.test(conteudo)) pedido = "DEPOIS";
+  }
+  if (!pedido) return null;
+
+  const id = codigo ? Number(codigo[2]) : null;
+  if (id === 0) {
+    if (pedido === "SIM") {
+      await enviarPush({
+        titulo: "Teste do Vamos remarcar",
+        corpo: 'O botão "Quero remarcar" funcionou. Com clientes de verdade, este aviso traz o nome dela.',
+        url: "/agenda",
+        tag: "remarcar-teste",
+      }).catch(() => undefined);
+      return "teste remarcar: quero remarcar (aviso enviado)";
+    }
+    return "teste remarcar: agora não (nada mudou)";
+  }
+
+  const final = finalTelefone(telefone);
+  if (final.length !== 8) return null;
+  const doTelefone = (cliente: { whatsapp: string | null; telefone: string | null }) =>
+    finalTelefone(cliente.whatsapp) === final || finalTelefone(cliente.telefone) === final;
+  const selecao = {
+    id: true,
+    procedimento: true,
+    clienteId: true,
+    cliente: { select: { nome: true, whatsapp: true, telefone: true } },
+  } as const;
+
+  let agendamento = id
+    ? await prisma.agendamento.findUnique({ where: { id }, select: selecao })
+    : null;
+  if (agendamento && !doTelefone(agendamento.cliente)) agendamento = null;
+  if (!agendamento) {
+    // Sem codigo: so vale se ela recebeu o "Vamos remarcar?" nos ultimos 10 dias
+    // (o "Agora nao" tambem existe em outras mensagens).
+    const recentes = await prisma.agendamento.findMany({
+      where: {
+        aguardandoRemarcacao: true,
+        remarcarMensagemEm: { gte: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000) },
+      },
+      select: selecao,
+      orderBy: { remarcarMensagemEm: "desc" },
+      take: 50,
+    });
+    agendamento = recentes.find((item) => doTelefone(item.cliente)) ?? null;
+  }
+  if (!agendamento) return porTexto ? null : "remarcar: agendamento não encontrado";
+
+  if (pedido === "DEPOIS") {
+    await prisma.$transaction([
+      prisma.agendamento.update({
+        where: { id: agendamento.id },
+        data: { remarcarElaChama: true, remarcarChamarEm: null },
+      }),
+      prisma.auditoria.create({
+        data: {
+          modulo: "Agenda",
+          acao: "Cliente vai chamar para remarcar",
+          entidade: "Agendamento",
+          entidadeId: String(agendamento.id),
+          usuario: "Cliente (WhatsApp)",
+          detalhes: `${agendamento.cliente.nome} tocou em "Agora não" no Vamos remarcar? (${agendamento.procedimento}). Passou para "Ela vai chamar".`,
+        },
+      }),
+    ]);
+    return "remarcar: agora não (ela vai chamar)";
+  }
+
+  await prisma.auditoria.create({
+    data: {
+      modulo: "Agenda",
+      acao: "Cliente quer remarcar pelo WhatsApp",
+      entidade: "Agendamento",
+      entidadeId: String(agendamento.id),
+      usuario: "Cliente (WhatsApp)",
+      detalhes: `${agendamento.cliente.nome} tocou em "Quero remarcar" (${agendamento.procedimento}).`,
+    },
+  });
+  await enviarPush({
+    titulo: "Quer remarcar",
+    corpo: `${agendamento.cliente.nome}\n${agendamento.procedimento}\nTocou em "Quero remarcar". Chame no WhatsApp para combinar o dia.`,
+    url: "/agenda",
+    tag: `remarcar-${agendamento.id}`,
+  }).catch(() => undefined);
+  return "remarcar: quer remarcar (equipe avisada)";
 }
 
 // ---------------------------------------------------------------------------
