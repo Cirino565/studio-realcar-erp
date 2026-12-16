@@ -592,6 +592,9 @@ model CampanhaMarketing {
   // Ligacao com a campanha na Meta (Instagram/Facebook): numero da campanha la.
   // O gasto diario entra sozinho a partir de 01/12/2026.
   metaCampanhaId       String? @unique
+  // Procedimento da campanha (escolhido a mao). Usado no Ranking dos procedimentos
+  // para dividir o custo do anuncio; vazio = o Ranking tenta pelo nome.
+  procedimentoServicoId Int?
   leadsRelacionados Lead[]
   clientesAquisicao Cliente[]
   vendas            Venda[]

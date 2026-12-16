@@ -61,6 +61,8 @@ import ClienteQuickEditModal from "./ClienteQuickEditModal";
 export type ClienteAtendimentoDetalhes = {
   id: number;
   nome: string;
+  // De onde veio (vazio = mostra "Origem nao informada" ao finalizar).
+  origem?: string | null;
   telefone: string;
   whatsapp: string | null;
   cpf: string | null;

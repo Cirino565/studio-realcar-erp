@@ -111,6 +111,7 @@ export type CampanhaFormData = {
   inicio: string;
   fim: string;
   observacoes: string;
+  procedimentoServicoId: number | null;
 };
 
 export type MarketingResumo = {

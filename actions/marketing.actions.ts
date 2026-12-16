@@ -53,6 +53,8 @@ export type CriarCampanhaInput = {
   inicio?: string;
   fim?: string;
   observacoes?: string;
+  // Procedimento da campanha (Ranking dos procedimentos).
+  procedimentoServicoId?: number | null;
 };
 
 export type AgendarAvaliacaoLeadInput = {
@@ -1066,6 +1068,7 @@ export async function criarCampanha(dados: CriarCampanhaInput) {
       inicio: dados.inicio ? new Date(`${dados.inicio}T12:00:00-03:00`) : null,
       fim: dados.fim ? new Date(`${dados.fim}T12:00:00-03:00`) : null,
       observacoes: limparTexto(dados.observacoes),
+      procedimentoServicoId: dados.procedimentoServicoId ? Number(dados.procedimentoServicoId) : null,
     },
   });
 
@@ -1104,6 +1107,9 @@ export async function atualizarCampanha(dados: CriarCampanhaInput & { id: number
       inicio: dados.inicio ? new Date(`${dados.inicio}T12:00:00-03:00`) : null,
       fim: dados.fim ? new Date(`${dados.fim}T12:00:00-03:00`) : null,
       observacoes: limparTexto(dados.observacoes),
+      ...(dados.procedimentoServicoId !== undefined
+        ? { procedimentoServicoId: dados.procedimentoServicoId ? Number(dados.procedimentoServicoId) : null }
+        : {}),
     },
   });
 

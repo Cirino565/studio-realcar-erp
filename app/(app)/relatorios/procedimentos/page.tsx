@@ -245,10 +245,23 @@ export default async function RelatorioProcedimentosPage({ searchParams }: { sea
               </span>
             ) : null}
           </div>
-          {rankingDados.anuncioSemProcedimento > 0 ? (
-            <p className="mt-2 text-[11px] text-slate-500">
-              {formatarMoeda(rankingDados.anuncioSemProcedimento)} de anúncio no período não foram ligados a nenhum procedimento (o nome da campanha não cita um procedimento feito).
-            </p>
+          {rankingDados.campanhasSemLigacao.length > 0 ? (
+            <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-100">
+              <p className="font-semibold">
+                {formatarMoeda(rankingDados.anuncioSemProcedimento)} de anúncio no período não entraram em nenhum procedimento:
+              </p>
+              <ul className="mt-1 space-y-0.5">
+                {rankingDados.campanhasSemLigacao.map((campanha) => (
+                  <li key={`${campanha.id}-${campanha.nome}`}>
+                    <strong>{campanha.nome}</strong> · {formatarMoeda(campanha.custo)} · {campanha.motivo}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1">
+                Para ligar: Marketing → Campanhas → Editar → &quot;Procedimento da campanha&quot;.{" "}
+                <Link href="/marketing" className="font-semibold underline">Abrir Marketing</Link>
+              </p>
+            </div>
           ) : null}
           <div className="mt-3 overflow-x-auto">
             <table className="w-full min-w-[64rem] text-left text-sm">

@@ -16,6 +16,7 @@ export default async function VendasPage() {
         telefone: true,
         whatsapp: true,
         campanhaAquisicaoId: true,
+        origem: true,
       },
     }),
     prisma.produto.findMany({

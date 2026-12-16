@@ -1806,7 +1806,7 @@ export default function MarketingClient({
         onVincular={() => resolverConflitoTelefone("vincular")}
         onPessoaDiferente={() => resolverConflitoTelefone("pessoa_diferente")}
       />
-      <CampanhaModal open={campanhaModal} campanha={campanhaEditando} onClose={() => { setCampanhaModal(false); setCampanhaEditando(null); }} onSubmit={salvarCampanha} disabled={isPending} />
+      <CampanhaModal open={campanhaModal} campanha={campanhaEditando} servicos={servicos} onClose={() => { setCampanhaModal(false); setCampanhaEditando(null); }} onSubmit={salvarCampanha} disabled={isPending} />
       <MarketingMessageModal lead={mensagemModal} onClose={() => setMensagemModal(null)} onUpdated={() => router.refresh()} podeGerenciar={podeGerenciarMarketing} />
       <LeadDetailsModal
         lead={detalhesModal}
@@ -4092,8 +4092,8 @@ function paraDataInput(valor: string | Date | null | undefined) {
   return `${ano}-${mes}-${dia}`;
 }
 
-function CampanhaModal({ open, campanha, onClose, onSubmit, disabled }: { open: boolean; campanha?: MarketingCampanha | null; onClose: () => void; onSubmit: (dados: CampanhaFormData) => void; disabled: boolean }) {
-  const [form, setForm] = useState<CampanhaFormData>({ nome: "", canal: "Instagram", utmCampaign: "", investimento: 0, leads: 0, status: "Ativa", inicio: "", fim: "", observacoes: "" });
+function CampanhaModal({ open, campanha, servicos = [], onClose, onSubmit, disabled }: { open: boolean; campanha?: MarketingCampanha | null; servicos?: MarketingServico[]; onClose: () => void; onSubmit: (dados: CampanhaFormData) => void; disabled: boolean }) {
+  const [form, setForm] = useState<CampanhaFormData>({ nome: "", canal: "Instagram", utmCampaign: "", investimento: 0, leads: 0, status: "Ativa", inicio: "", fim: "", observacoes: "", procedimentoServicoId: null });
 
   useEffect(() => {
     if (!open) return;
@@ -4110,11 +4110,12 @@ function CampanhaModal({ open, campanha, onClose, onSubmit, disabled }: { open: 
         inicio: paraDataInput(campanha.inicio),
         fim: paraDataInput(campanha.fim),
         observacoes: campanha.observacoes || "",
+        procedimentoServicoId: campanha.procedimentoServicoId ?? null,
       });
       return;
     }
 
-    setForm({ nome: "", canal: "Instagram", utmCampaign: "", investimento: 0, leads: 0, status: "Ativa", inicio: "", fim: "", observacoes: "" });
+    setForm({ nome: "", canal: "Instagram", utmCampaign: "", investimento: 0, leads: 0, status: "Ativa", inicio: "", fim: "", observacoes: "", procedimentoServicoId: null });
   }, [open, campanha]);
 
   if (!open) return null;
@@ -4129,6 +4130,20 @@ function CampanhaModal({ open, campanha, onClose, onSubmit, disabled }: { open: 
             É o que aparece na coluna UTM Campaign da planilha de rastreamento. Com ele preenchido, o lead que chega pelo anúncio já entra vinculado a esta campanha sozinho.
           </p>
         </div>
+        <label className="grid gap-2 text-sm font-semibold text-slate-700 dark:text-slate-300">
+          Procedimento da campanha
+          <select
+            value={form.procedimentoServicoId ? String(form.procedimentoServicoId) : ""}
+            onChange={(event) => setForm((prev) => ({ ...prev, procedimentoServicoId: event.target.value ? Number(event.target.value) : null }))}
+            className="premium-input w-full"
+          >
+            <option value="">Não escolhido (o Ranking tenta pelo nome)</option>
+            {[...servicos].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")).map((servico) => (
+              <option key={servico.id} value={servico.id}>{servico.nome}</option>
+            ))}
+          </select>
+          <span className="text-xs font-normal leading-5 text-slate-400">Usado no Ranking dos procedimentos (Relatórios) para dividir o custo deste anúncio.</span>
+        </label>
         <div className="grid gap-4 sm:grid-cols-2"><Select label="Canal" value={form.canal} onChange={(value) => setForm((prev) => ({ ...prev, canal: value }))} options={CAMPANHA_CANAIS.map((item) => item)} /><Select label="Status" value={form.status} onChange={(value) => setForm((prev) => ({ ...prev, status: value }))} options={CAMPANHA_STATUS.map((item) => item)} /></div>
         <Input label="Orçamento previsto" type="number" step="0.01" value={String(form.investimento)} onChange={(value) => setForm((prev) => ({ ...prev, investimento: Number(value || 0) }))} />
         <div className="grid gap-4 sm:grid-cols-2"><Input label="Início" type="date" value={form.inicio} onChange={(value) => setForm((prev) => ({ ...prev, inicio: value }))} /><Input label="Fim" type="date" value={form.fim} onChange={(value) => setForm((prev) => ({ ...prev, fim: value }))} /></div>

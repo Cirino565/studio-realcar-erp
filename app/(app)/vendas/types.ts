@@ -1,6 +1,7 @@
 import type { KitVendaOption, ProdutoVendaOption } from "@/lib/vendas.types";
 
 export type ClienteVendaOption = {
+  origem?: string | null;
   id: number;
   nome: string;
   telefone: string;

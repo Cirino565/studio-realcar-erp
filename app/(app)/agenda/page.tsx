@@ -347,6 +347,7 @@ export default async function AgendaPage({ searchParams }: AgendaPageProps) {
             contatoConfiancaVinculo: true,
             contatoConfiancaAutorizado: true,
             observacoes: true,
+            origem: true,
           },
         },
         profissional: {

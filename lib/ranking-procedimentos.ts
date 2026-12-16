@@ -194,14 +194,33 @@ function normalizar(texto: string) {
  * ("PESQ | Limpeza de Pele | Taboao" -> procedimentos que tem "limpeza de pele"),
  * na proporcao de quantos foram feitos no periodo.
  */
+export type CampanhaSemLigacao = { id: number; nome: string; custo: number; motivo: string };
+
 export function repartirAnuncios(
-  campanhas: { nome: string; custo: number }[],
+  campanhas: { id?: number; nome: string; custo: number; procedimentoId?: number | null }[],
   procedimentos: { id: number; nome: string; quantidade: number }[],
 ) {
   const porProcedimento = new Map<number, number>();
   let semProcedimento = 0;
+  const semLigacao: CampanhaSemLigacao[] = [];
   for (const campanha of campanhas) {
     if (campanha.custo <= 0) continue;
+    // Escolhido a mao na campanha: vale isso.
+    if (campanha.procedimentoId) {
+      const escolhido = procedimentos.find((item) => item.id === campanha.procedimentoId && item.quantidade > 0);
+      if (escolhido) {
+        porProcedimento.set(escolhido.id, (porProcedimento.get(escolhido.id) ?? 0) + campanha.custo);
+      } else {
+        semProcedimento += campanha.custo;
+        semLigacao.push({
+          id: campanha.id ?? 0,
+          nome: campanha.nome,
+          custo: arredondar(campanha.custo),
+          motivo: "o procedimento escolhido não teve atendimento pago no período",
+        });
+      }
+      continue;
+    }
     const partes = campanha.nome
       .split("|")
       .map((parte) => normalizar(parte))
@@ -212,17 +231,33 @@ export function repartirAnuncios(
     const total = alvos.reduce((soma, item) => soma + item.quantidade, 0);
     if (total === 0) {
       semProcedimento += campanha.custo;
+      semLigacao.push({
+        id: campanha.id ?? 0,
+        nome: campanha.nome,
+        custo: arredondar(campanha.custo),
+        motivo: "sem procedimento escolhido e o nome não cita um procedimento feito",
+      });
       continue;
     }
     for (const alvo of alvos) {
       porProcedimento.set(alvo.id, (porProcedimento.get(alvo.id) ?? 0) + (campanha.custo * alvo.quantidade) / total);
     }
   }
-  return { porProcedimento, semProcedimento: arredondar(semProcedimento) };
+  return {
+    porProcedimento,
+    semProcedimento: arredondar(semProcedimento),
+    semLigacao: semLigacao.sort((a, b) => b.custo - a.custo),
+  };
 }
 
 export async function obterRankingProcedimentos(inicio: string, fim: string) {
-  const vazio = { ranking: [] as LinhaRanking[], avisos: [] as AvisoDecisao[], media: null as number | null, anuncioSemProcedimento: 0 };
+  const vazio = {
+    ranking: [] as LinhaRanking[],
+    avisos: [] as AvisoDecisao[],
+    media: null as number | null,
+    anuncioSemProcedimento: 0,
+    campanhasSemLigacao: [] as CampanhaSemLigacao[],
+  };
   if (!DATA_OK.test(inicio) || !DATA_OK.test(fim)) return vazio;
   const de = new Date(`${inicio}T00:00:00-03:00`);
   const ate = new Date(`${fim}T00:00:00-03:00`);
@@ -245,13 +280,14 @@ export async function obterRankingProcedimentos(inicio: string, fim: string) {
         AND v."data" >= ${de} AND v."data" < ${ate}
       GROUP BY p."id", p."nome", p."valorPadrao", p."custoPadrao", p."duracaoPadrao"`),
     // Custo real dos anuncios (ja com impostos) de cada campanha no periodo.
-    prisma.$queryRaw<{ nome: string; custo: number }[]>(Prisma.sql`
-      SELECT cm."nome" AS "nome", COALESCE(SUM(l."valor"), 0)::float8 AS "custo"
+    prisma.$queryRaw<{ id: number; nome: string; custo: number; procedimentoId: number | null }[]>(Prisma.sql`
+      SELECT cm."id" AS "id", cm."nome" AS "nome", cm."procedimentoServicoId" AS "procedimentoId",
+             COALESCE(SUM(l."valor"), 0)::float8 AS "custo"
       FROM "Lancamento" l
       JOIN "CampanhaMarketing" cm ON cm."id" = l."campanhaId"
       WHERE l."tipo" = 'SAIDA' AND l."statusPagamento" <> 'Cancelado'
         AND l."data" >= ${de} AND l."data" < ${ate}
-      GROUP BY cm."id", cm."nome"`),
+      GROUP BY cm."id", cm."nome", cm."procedimentoServicoId"`),
     // Quem fez o procedimento pela 1a vez no periodo e, depois (ate hoje),
     // comprou OUTRO procedimento: quantas pessoas e quanto deixaram nesses outros.
     prisma.$queryRaw<{ id: number; pessoas: number; levaram: number; valor: number }[]>(Prisma.sql`
@@ -287,5 +323,6 @@ export async function obterRankingProcedimentos(inicio: string, fim: string) {
     avisos: gerarAvisos(ranking),
     media: mediaSobraPorHora(ranking),
     anuncioSemProcedimento: anuncios.semProcedimento,
+    campanhasSemLigacao: anuncios.semLigacao,
   };
 }

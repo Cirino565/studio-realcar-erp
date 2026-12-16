@@ -46,6 +46,7 @@ import type { AppointmentDetails } from "./AppointmentDetailsModal";
 import { ProximoHorarioOpcoes, type TipoProximoHorario } from "./ProximoHorarioEscolha";
 import { lerProcedimentosExtras, somaValorExtras } from "@/lib/procedimentos-extras";
 import { pacotesPeloNome } from "@/lib/pacote-pelo-nome";
+import OrigemRapida from "@/components/clientes/OrigemRapida";
 import { mensagemErroAcao } from "@/lib/erro-acao";
 
 type ServicoFinalizacao = {
@@ -868,6 +869,7 @@ export default function FinalizarAtendimentoModal({
                       <p className="mt-1 text-xs text-slate-500">
                         Serviço {formatCurrency(valorServico)} + produtos {formatCurrency(totais.totalProdutos)}
                       </p>
+                      <OrigemRapida clienteId={currentAppointment.clienteId} origem={currentAppointment.cliente.origem} />
                     </div>
                     <p className="text-lg font-black text-violet-700">
                       {formatCurrency(totais.total)}

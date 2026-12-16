@@ -1,5 +1,6 @@
 "use client";
 
+import OrigemRapida from "@/components/clientes/OrigemRapida";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -541,6 +542,13 @@ export default function VendasClient({
                 value={clienteId}
                 onChange={setClienteId}
               />
+              {clienteId ? (
+                <OrigemRapida
+                  key={clienteId}
+                  clienteId={Number(clienteId)}
+                  origem={clientes.find((cliente) => String(cliente.id) === clienteId)?.origem}
+                />
+              ) : null}
             </label>
 
             <div className="space-y-2">
