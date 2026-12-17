@@ -102,7 +102,6 @@ function AssinaturaCanvas() {
     if (!ctx) return;
     const { x, y } = ponto(event);
     desenhando.current = true;
-    event.currentTarget.setPointerCapture(event.pointerId);
     ctx.beginPath();
     ctx.moveTo(x, y);
   }
@@ -116,18 +115,16 @@ function AssinaturaCanvas() {
     ctx.stroke();
   }
 
-  function finalizar(event: ReactPointerEvent<HTMLCanvasElement>) {
+  function finalizar() {
     if (!desenhando.current) return;
     desenhando.current = false;
     const canvas = canvasRef.current;
     if (!canvas) return;
     setAssinatura(canvas.toDataURL("image/png"));
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
   }
 
   function limpar() {
+    desenhando.current = false;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
@@ -147,6 +144,7 @@ function AssinaturaCanvas() {
           onPointerMove={mover}
           onPointerUp={finalizar}
           onPointerCancel={finalizar}
+          onPointerLeave={finalizar}
           className="h-48 w-full touch-none bg-white sm:h-56"
           aria-label="Área para assinatura do cliente"
         />

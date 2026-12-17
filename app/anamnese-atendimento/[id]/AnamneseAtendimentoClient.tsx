@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ClipboardList } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ClipboardList, X } from "lucide-react";
 
 import AnamneseMobileForm from "@/app/(app)/clientes/components/AnamneseMobileForm";
 import type {
@@ -66,6 +67,13 @@ export default function AnamneseAtendimentoClient({
 
   const [versaoSelecionadaId, setVersaoSelecionadaId] =
     useState<number | null>(null);
+  const router = useRouter();
+
+  function voltar() {
+    // Volta para onde estava (agenda/atendimento); aberta direto, vai para a agenda.
+    if (window.history.length > 1) router.back();
+    else router.push("/agenda");
+  }
 
   const procedimentosDisponiveis = useMemo(
     () =>
@@ -104,8 +112,27 @@ export default function AnamneseAtendimentoClient({
     ) ?? null;
 
   return (
-    <main className="min-h-[100dvh] min-w-0 overflow-x-hidden bg-slate-50 px-3 py-3 text-slate-900 dark:bg-slate-950 dark:text-white sm:px-5 sm:py-5">
-      <div className="mx-auto w-full max-w-5xl min-w-0 space-y-4">
+    <main className="min-h-[100dvh] min-w-0 overflow-x-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-white">
+      <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-3 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] shadow-sm backdrop-blur dark:border-white/10 dark:bg-slate-900/95 sm:px-5">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-200">
+            <ClipboardList size={18} />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">Anamnese do atendimento</p>
+            <p className="truncate text-sm font-bold text-slate-950 dark:text-white sm:text-base">{clienteNome}</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={voltar}
+          className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-700 active:bg-slate-100 dark:border-white/10 dark:bg-white/[0.06] dark:text-slate-100"
+          aria-label="Voltar ao atendimento"
+        >
+          <X size={16} /> Voltar
+        </button>
+      </header>
+      <div className="mx-auto w-full max-w-5xl min-w-0 space-y-4 px-3 py-3 sm:px-5 sm:py-5">
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-white/[0.055]">
           <div className="flex items-start gap-3">
             <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-200">
