@@ -650,6 +650,21 @@ function paraMensagens(historico: { autor: string; texto: string }[]): Mensagem[
   return lista;
 }
 
+/** "9h, 11h, 14:00 ..." -> ["09:00", "11:00", "14:00"] (vazio = sem padrao). */
+export function lerHorariosPadrao(texto?: string | null): string[] {
+  const valor = texto ?? "09:00,11:00,14:00,16:00,18:00";
+  const horas = new Set<string>();
+  for (const pedaco of valor.split(/[,;\s]+/)) {
+    const m = pedaco.trim().toLowerCase().match(/^(\d{1,2})(?:[:h](\d{2})?)?h?$/);
+    if (!m) continue;
+    const h = Number(m[1]);
+    const min = Number(m[2] ?? 0);
+    if (h > 23 || min > 59) continue;
+    horas.add(`${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`);
+  }
+  return [...horas].sort();
+}
+
 /**
  * Quem faz o procedimento: a profissional ativa que mais atendeu ele nos
  * ultimos 6 meses (ex.: limpeza = Vivian). Sem historico: a que mais atendeu
@@ -704,11 +719,22 @@ async function horariosLivresTexto(
     }
   }
   const hoje = hojeSP(agora);
-  const linhas = [...porDia.entries()]
-    .filter(([, horas]) => horas.size > 0)
-    .sort(([a], [b]) => a.localeCompare(b))
+  // Horarios padrao do Studio (9h, 11h, 14h, 16h, 18h...): a agenda fica
+  // organizada e sobra o almoco. So os que estao livres de verdade.
+  const config = await prisma.configuracaoClinica.findFirst({ select: { atendimentoIaHorarios: true } }).catch(() => null);
+  const padroes = lerHorariosPadrao(config?.atendimentoIaHorarios);
+  const dias = [...porDia.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const comPadrao = dias
+    .map(([data, horas]) => [data, padroes.filter((hora) => horas.has(hora))] as const)
+    .filter(([, horas]) => horas.length > 0);
+  // Nenhum horario padrao livre: oferece os encaixes que colam em outro atendimento.
+  const escolhidos =
+    padroes.length > 0 && comPadrao.length > 0
+      ? comPadrao
+      : dias.map(([data, horas]) => [data, [...horas].slice(0, 4).sort()] as const).filter(([, horas]) => horas.length > 0);
+  const linhas = escolhidos
     .slice(0, 4)
-    .map(([data, horas]) => `${diaFalado(data, hoje)}: ${[...horas].slice(0, 5).sort().map(horaFalada).join(", ")}`);
+    .map(([data, horas]) => `${diaFalado(data, hoje)}: ${horas.map(horaFalada).join(", ")}`);
   if (linhas.length === 0) return "Sem horários livres nos próximos dias para isso. Diga que a equipe vai ver um encaixe e passe para a equipe.";
   return `Horários livres para ${servico?.nome ?? "o procedimento"} (${duracao} min):\n${linhas.join("\n")}`;
 }

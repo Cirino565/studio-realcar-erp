@@ -111,11 +111,12 @@ export default async function ConfiguracoesPage() {
     respostasNoMes().catch(() => 0),
   ]);
   const configIa = await prisma.configuracaoClinica
-    .findFirst({ select: { atendimentoIaAtivo: true, atendimentoIaInstrucoes: true } })
+    .findFirst({ select: { atendimentoIaAtivo: true, atendimentoIaInstrucoes: true, atendimentoIaHorarios: true } })
     .catch(() => null);
   const atendenteVirtual = {
     ativo: configIa?.atendimentoIaAtivo ?? true,
     instrucoes: configIa?.atendimentoIaInstrucoes ?? "",
+    horarios: (configIa?.atendimentoIaHorarios ?? "09:00,11:00,14:00,16:00,18:00").split(",").join(", "),
     modoServidor: modoAtendimentoIa(),
     respostasHoje,
     conversasHoje,

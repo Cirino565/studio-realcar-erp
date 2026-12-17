@@ -9,6 +9,8 @@ import { salvarAtendenteVirtual, voltarAResponderTodas } from "@/actions/atendim
 export type AtendenteVirtualView = {
   ativo: boolean;
   instrucoes: string;
+  /** Horarios que ela oferece ("09:00, 11:00, ..."). */
+  horarios: string;
   /** desligado | teste | ligado (variavel ATENDIMENTO_IA do Railway). */
   modoServidor: string;
   respostasHoje: number;
@@ -23,6 +25,7 @@ export default function AtendenteVirtual({ dados }: { dados: AtendenteVirtualVie
   const [pendente, iniciar] = useTransition();
   const [ativo, setAtivo] = useState(dados.ativo);
   const [instrucoes, setInstrucoes] = useState(dados.instrucoes);
+  const [horarios, setHorarios] = useState(dados.horarios);
   const [salvo, setSalvo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -49,7 +52,7 @@ export default function AtendenteVirtual({ dados }: { dados: AtendenteVirtualVie
     setSalvo(false);
     iniciar(async () => {
       try {
-        await salvarAtendenteVirtual({ ativo: novoAtivo, instrucoes });
+        await salvarAtendenteVirtual({ ativo: novoAtivo, instrucoes, horarios });
         setAtivo(novoAtivo);
         setSalvo(true);
         router.refresh();
@@ -110,6 +113,20 @@ export default function AtendenteVirtual({ dados }: { dados: AtendenteVirtualVie
           className="premium-input mt-2 min-h-[6rem] w-full py-2 font-normal"
         />
       </label>
+      <label className="mt-4 block text-sm font-semibold text-white">
+        Horários que ela oferece
+        <input
+          value={horarios}
+          onChange={(evento) => setHorarios(evento.target.value)}
+          placeholder="09:00, 11:00, 14:00, 16:00, 18:00"
+          className="premium-input mt-2 w-full font-normal"
+        />
+        <span className="mt-1 block text-xs font-normal text-slate-400">
+          Ela só oferece estes horários, e só quando estão livres na agenda (respeitando duração, almoço e fechamento). Se
+          nenhum estiver livre, oferece um encaixe. Em branco = qualquer horário livre.
+        </span>
+      </label>
+
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <button
           type="button"
@@ -117,7 +134,7 @@ export default function AtendenteVirtual({ dados }: { dados: AtendenteVirtualVie
           disabled={pendente}
           className="h-10 rounded-2xl bg-violet-600 px-4 text-sm font-semibold text-white disabled:opacity-60"
         >
-          Salvar instruções
+          Salvar
         </button>
         <button
           type="button"
