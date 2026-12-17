@@ -402,6 +402,8 @@ export type ProcedimentoServicoInput = {
   prazoConsiderarRetornoDias?: number | null;
   valorPadrao?: number;
   custoPadrao?: number;
+  // Resposta pronta da atendente virtual. undefined = nao mexe.
+  respostaIa?: string | null;
   status?: string;
   ordem?: number;
 };
@@ -460,6 +462,9 @@ export async function atualizarProcedimentoServico(dados: ProcedimentoServicoInp
           : {}),
         valorPadrao: Number.isFinite(dados.valorPadrao) ? Number(dados.valorPadrao) : 0,
         custoPadrao: Number.isFinite(dados.custoPadrao) ? Math.max(0, Number(dados.custoPadrao)) : 0,
+        ...(dados.respostaIa !== undefined
+          ? { respostaIa: String(dados.respostaIa ?? "").trim().slice(0, 3000) || null }
+          : {}),
         status: dados.status || "Ativo",
       },
     });

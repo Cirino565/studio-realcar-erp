@@ -125,6 +125,8 @@ model ProcedimentoServico {
   prazoConsiderarRetornoDias Int?
   valorPadrao   Float    @default(0)
   custoPadrao   Float    @default(0)
+  // Resposta pronta da atendente virtual (WhatsApp). {preço} = preco da tabela.
+  respostaIa    String?
   status        String   @default("Ativo")
   ordem         Int      @default(0)
   createdAt     DateTime @default(now())

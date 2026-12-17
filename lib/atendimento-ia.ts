@@ -401,7 +401,13 @@ async function avisarTeto(tipo: "perto" | "parou", hojeISO: string) {
 // ---------------------------------------------------------------------------
 // Dados do sistema para a IA.
 
-type Procedimento = { nome: string; valorPadrao: number; duracaoPadrao: number; descricao: string | null };
+type Procedimento = {
+  nome: string;
+  valorPadrao: number;
+  duracaoPadrao: number;
+  descricao: string | null;
+  respostaIa: string | null;
+};
 
 type Contexto = {
   procedimentos: Procedimento[];
@@ -425,7 +431,7 @@ async function montarContexto(numero: string, agora: Date): Promise<Contexto> {
   const [procedimentos, pessoa] = await Promise.all([
     prisma.procedimentoServico.findMany({
       where: { status: "Ativo" },
-      select: { nome: true, valorPadrao: true, duracaoPadrao: true, descricao: true },
+      select: { nome: true, valorPadrao: true, duracaoPadrao: true, descricao: true, respostaIa: true },
       orderBy: [{ ordem: "asc" }, { nome: "asc" }],
       take: 80,
     }),
@@ -529,6 +535,13 @@ function montarInstrucoes({
       return `- ${item.nome}: ${preco}, cerca de ${item.duracaoPadrao} min${descricao}`;
     })
     .join("\n");
+  const prontas = contexto.procedimentos
+    .filter((item) => item.respostaIa?.trim())
+    .map((item) => {
+      const preco = item.valorPadrao > 0 ? moeda(item.valorPadrao) : "a equipe informa o valor";
+      return `### ${item.nome}\n${item.respostaIa!.trim().replace(/\{pre[cç]o\}/gi, preco).slice(0, 3000)}`;
+    })
+    .join("\n\n");
 
   return `Você é a atendente virtual do ${nome}, um studio de estética, respondendo clientes no WhatsApp.
 
@@ -541,11 +554,12 @@ ${endereco ? `- Endereço: ${endereco}.\n` : ""}${config?.instagram ? `- Instagr
 PROCEDIMENTOS E PREÇOS (só estes valores existem; nunca invente outro preço, desconto ou promoção):
 ${tabela || "- (lista vazia: diga que a equipe passa os valores)"}
 
-QUEM ESTÁ FALANDO
+${prontas ? `RESPOSTAS PRONTAS DO STUDIO (quando perguntarem preço, o que inclui ou como é um destes procedimentos, mande a resposta pronta INTEIRA, igualzinha, com os emojis e as quebras de linha; pode só pôr um cumprimento curto antes):\n${prontas}\n\n` : ""}QUEM ESTÁ FALANDO
 ${contexto.textoCliente}${nomePerfil ? `\nNome no perfil do WhatsApp: ${nomePerfil}.` : ""}
 
 COMO RESPONDER
-- Português do Brasil, jeito de atendente simpática de WhatsApp: curto (1 a 3 frases), sem listas longas, no máximo 1 emoji. Trate por "você".
+- Atendimento premium: português do Brasil impecável, tom elegante, acolhedor e profissional, frases completas, sem gírias nem abreviações, no máximo 1 emoji discreto (✨ ou 🤍). Mensagens curtas (1 a 3 frases), menos as respostas prontas, que vão inteiras. Trate por "você".
+- Ao oferecer horários, escreva assim: "Para sábado (19/12), tenho disponível às 9h, às 9h30 ou às 10h. Qual fica melhor para você? Assim que escolher, nossa equipe confirma e envia as orientações para garantir o seu horário." 
 - ${apresentou ? "Você já se apresentou nesta conversa; não se apresente de novo." : `Esta é sua primeira resposta: comece se apresentando como a atendente virtual do ${nome}.`} Se perguntarem, diga sempre que é uma atendente virtual e que a equipe também acompanha a conversa.
 - Dúvidas sobre procedimentos (como funciona, indicação, cuidados, sessões, aparelhos, o que fazemos ou não): use buscar_base_do_studio e responda com base nela, resumindo.
 - Preço e sinal: só os da tabela e das instruções da equipe (nunca de outro lugar). Procedimento que não está na tabela: diga que a equipe informa o valor.
@@ -636,6 +650,35 @@ function paraMensagens(historico: { autor: string; texto: string }[]): Mensagem[
   return lista;
 }
 
+/**
+ * Quem faz o procedimento: a profissional ativa que mais atendeu ele nos
+ * ultimos 6 meses (ex.: limpeza = Vivian). Sem historico: a que mais atendeu
+ * no geral. Assim a agenda de outra profissional nao vira horario "livre".
+ */
+async function profissionaisDoProcedimento(procedimento: string | null, agora: Date): Promise<{ id: number }[]> {
+  const ativas = await prisma.profissional.findMany({ where: { status: "Ativa" }, select: { id: true } });
+  if (ativas.length <= 1) return ativas;
+  const ids = ativas.map((item) => item.id);
+  const desde = new Date(agora.getTime() - 180 * 24 * UMA_HORA);
+  const contar = async (filtroProcedimento: boolean) =>
+    prisma.agendamento.groupBy({
+      by: ["profissionalId"],
+      where: {
+        profissionalId: { in: ids },
+        data: { gte: desde },
+        status: { notIn: ["Cancelado"] },
+        ...(filtroProcedimento && procedimento ? { procedimento: { equals: procedimento, mode: "insensitive" as const } } : {}),
+      },
+      _count: { _all: true },
+    });
+  let grupos = procedimento ? await contar(true) : [];
+  if (grupos.length === 0) grupos = await contar(false);
+  const melhor = grupos
+    .filter((item) => item.profissionalId)
+    .sort((a, b) => b._count._all - a._count._all)[0];
+  return melhor?.profissionalId ? [{ id: melhor.profissionalId }] : [ativas[0]];
+}
+
 async function horariosLivresTexto(
   entrada: Record<string, unknown>,
   procedimentos: Procedimento[],
@@ -645,7 +688,7 @@ async function horariosLivresTexto(
   const duracao = servico?.duracaoPadrao || 60;
   const periodo = (["manha", "tarde", "qualquer"].includes(txt(entrada.periodo)) ? txt(entrada.periodo) : "qualquer") as PeriodoHorario;
   const inicio = /^\d{4}-\d{2}-\d{2}$/.test(txt(entrada.a_partir_de)) ? txt(entrada.a_partir_de) : undefined;
-  const profissionais = await prisma.profissional.findMany({ where: { status: "Ativa" }, select: { id: true } });
+  const profissionais = await profissionaisDoProcedimento(servico?.nome ?? null, agora);
   if (profissionais.length === 0) return "Agenda sem profissional ativa: diga que a equipe passa os horários.";
 
   const porDia = new Map<string, Set<string>>();

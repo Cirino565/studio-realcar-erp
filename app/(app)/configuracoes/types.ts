@@ -60,6 +60,7 @@ export type ProcedimentoServicoView = {
   prazoConsiderarRetornoDias?: number | null;
   valorPadrao: number;
   custoPadrao: number;
+  respostaIa?: string | null;
   status: string;
   ordem: number;
   createdAt: Date;

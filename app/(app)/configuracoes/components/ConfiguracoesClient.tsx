@@ -623,6 +623,7 @@ function ServicoCardEditor({
   );
   const [valor, setValor] = useState(currencyFromNumber(item.valorPadrao));
   const [custo, setCusto] = useState(currencyFromNumber(item.custoPadrao));
+  const [respostaIa, setRespostaIa] = useState(item.respostaIa ?? "");
   const [salvo, setSalvo] = useState(false);
   const [isPending, startTransition] = useTransition();
 
@@ -647,6 +648,7 @@ function ServicoCardEditor({
         prazoConsiderarRetornoDias: prazoConsiderar.trim() ? Number(prazoConsiderar) : null,
         valorPadrao: valorNumero,
         custoPadrao: custoNumero,
+        respostaIa,
         status: item.status,
         ordem: item.ordem,
       });
@@ -806,6 +808,23 @@ function ServicoCardEditor({
         </label>
       </div>
 
+      <label className="mt-3 block space-y-1.5">
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+          Resposta da atendente virtual (WhatsApp)
+        </span>
+        <textarea
+          value={respostaIa}
+          onChange={(event) => setRespostaIa(event.target.value)}
+          rows={respostaIa ? 8 : 2}
+          maxLength={3000}
+          placeholder="Opcional. Cole aqui a mensagem que vocês mandam quando perguntam deste procedimento. Escreva {preço} onde vai o valor."
+          className="w-full rounded-2xl border border-white/[0.10] bg-white/[0.06] px-3 py-2 text-sm text-white outline-none"
+        />
+        <span className="block text-[11px] leading-4 text-slate-500">
+          A atendente manda esta mensagem quando perguntam deste procedimento. {"{preço}"} vira o valor da tabela acima.
+        </span>
+      </label>
+
       <div className="mt-3 flex flex-col gap-2 rounded-2xl border border-emerald-400/10 bg-emerald-400/5 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs text-slate-400">
           Margem padrão estimada:{" "}
@@ -824,7 +843,7 @@ function ServicoCardEditor({
           className="sm:w-auto"
         >
           <Save className="h-4 w-4" />
-          {isPending ? "Salvando..." : salvo ? "Salvo" : "Salvar custos"}
+          {isPending ? "Salvando..." : salvo ? "Salvo" : "Salvar"}
         </Button>
       </div>
     </div>
