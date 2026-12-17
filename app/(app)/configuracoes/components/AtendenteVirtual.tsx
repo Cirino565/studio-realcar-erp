@@ -4,7 +4,7 @@ import { Bot, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
-import { salvarAtendenteVirtual } from "@/actions/atendimento-ia.actions";
+import { salvarAtendenteVirtual, voltarAResponderTodas } from "@/actions/atendimento-ia.actions";
 
 export type AtendenteVirtualView = {
   ativo: boolean;
@@ -25,6 +25,24 @@ export default function AtendenteVirtual({ dados }: { dados: AtendenteVirtualVie
   const [instrucoes, setInstrucoes] = useState(dados.instrucoes);
   const [salvo, setSalvo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+
+  function liberar() {
+    setErro(null);
+    setSalvo(false);
+    iniciar(async () => {
+      try {
+        const resultado = await voltarAResponderTodas();
+        setAviso(
+          resultado.quantas === 0
+            ? "Nenhuma conversa estava pausada."
+            : `${resultado.quantas} conversa${resultado.quantas === 1 ? "" : "s"} voltou a ser respondida.`,
+        );
+      } catch (e) {
+        setErro(e instanceof Error && e.message ? e.message : "Não foi possível liberar.");
+      }
+    });
+  }
 
   function salvar(novoAtivo = ativo) {
     setErro(null);
@@ -92,7 +110,7 @@ export default function AtendenteVirtual({ dados }: { dados: AtendenteVirtualVie
           className="premium-input mt-2 min-h-[6rem] w-full py-2 font-normal"
         />
       </label>
-      <div className="mt-3 flex items-center gap-3">
+      <div className="mt-3 flex flex-wrap items-center gap-3">
         <button
           type="button"
           onClick={() => salvar()}
@@ -101,7 +119,16 @@ export default function AtendenteVirtual({ dados }: { dados: AtendenteVirtualVie
         >
           Salvar instruções
         </button>
+        <button
+          type="button"
+          onClick={liberar}
+          disabled={pendente}
+          className="h-10 rounded-2xl border border-white/15 px-4 text-sm font-semibold text-slate-200 disabled:opacity-60"
+        >
+          Voltar a responder todas
+        </button>
         {salvo ? <span className="text-xs font-semibold text-emerald-300">Salvo.</span> : null}
+        {aviso ? <span className="text-xs font-semibold text-emerald-300">{aviso}</span> : null}
         {erro ? <span className="text-xs font-semibold text-rose-300">{erro}</span> : null}
       </div>
     </section>

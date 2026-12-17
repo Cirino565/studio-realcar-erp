@@ -144,9 +144,46 @@ async function guardarMensagem(chave: string, autor: Autor, texto: string) {
 }
 
 /** A equipe mandou mensagem pelo aplicativo: guarda e deixa a IA quieta. */
-export async function registrarMensagemDaEquipe(lida: MensagemLida) {
+export async function registrarMensagemDaEquipe(lida: MensagemLida, esperaMs = 8000) {
   const chave = chaveDaConversa(lida.numero);
   if (chave.length < 10) return "eco: número inválido";
+  const chegou = new Date();
+  // Mensagem automatica do aplicativo (ausencia/saudacao) sai segundos depois
+  // da cliente: nao e a equipe entrando. Espera uns segundos (o aviso da
+  // mensagem da cliente pode chegar depois do eco) e decide.
+  if (await ehMensagemAutomaticaDoApp(chave, chegou)) return registrarAutomatica(chave);
+  if (esperaMs > 0) {
+    setTimeout(() => {
+      decidirEco(chave, lida, chegou).catch((erro) => console.error("[atendimento-ia] erro no eco", erro));
+    }, esperaMs);
+    return "eco do aplicativo: conferindo se é a equipe";
+  }
+  return decidirEco(chave, lida, chegou);
+}
+
+async function ehMensagemAutomaticaDoApp(chave: string, chegou: Date) {
+  const [clienteAgora, equipeAntes] = await Promise.all([
+    prisma.atendimentoIaMensagem.count({
+      where: {
+        chave,
+        autor: "CLIENTE",
+        createdAt: { gte: new Date(chegou.getTime() - 15_000), lte: new Date(chegou.getTime() + 15_000) },
+      },
+    }),
+    prisma.atendimentoIaMensagem.count({
+      where: { chave, autor: "EQUIPE", createdAt: { gte: new Date(chegou.getTime() - 2 * UMA_HORA) } },
+    }),
+  ]);
+  return clienteAgora > 0 && equipeAntes === 0;
+}
+
+async function registrarAutomatica(chave: string) {
+  console.log(`[atendimento-ia] ${chave}: mensagem automática do aplicativo (ausência/saudação), não pausou`);
+  return "mensagem automática do aplicativo (atendente virtual continua)";
+}
+
+async function decidirEco(chave: string, lida: MensagemLida, chegou: Date) {
+  if (await ehMensagemAutomaticaDoApp(chave, chegou)) return registrarAutomatica(chave);
   const pausadaAte = new Date(Date.now() + PAUSA_HORAS * UMA_HORA);
   await prisma.atendimentoIaConversa.upsert({
     where: { chave },
@@ -155,6 +192,7 @@ export async function registrarMensagemDaEquipe(lida: MensagemLida) {
   });
   if (lida.texto) await guardarMensagem(chave, "EQUIPE", lida.texto);
   cancelarEspera(chave);
+  console.log(`[atendimento-ia] ${chave}: equipe respondeu pelo aplicativo, quieta ${PAUSA_HORAS}h`);
   return `equipe respondeu pelo aplicativo (atendente virtual quieta ${PAUSA_HORAS}h)`;
 }
 
@@ -200,7 +238,9 @@ function agendarResposta(chave: string, espera = ESPERA_MS) {
   cancelarEspera(chave);
   const timer = setTimeout(() => {
     estado().timers.delete(chave);
-    responderConversa(chave).catch((erro) => console.error("[atendimento-ia] erro ao responder", erro));
+    responderConversa(chave)
+      .then((resultado) => console.log(`[atendimento-ia] ${chave}: ${resultado}`))
+      .catch((erro) => console.error("[atendimento-ia] erro ao responder", erro));
   }, espera);
   estado().timers.set(chave, timer);
 }
@@ -734,4 +774,13 @@ async function avisarEquipe(passar: PassarParaEquipe, contexto: Contexto, nomePe
       }),
     ]).catch(() => undefined);
   }
+}
+
+/** Configuracoes: "Voltar a responder todas" (tira as pausas de 12 horas). */
+export async function liberarConversasPausadas() {
+  const resultado = await prisma.atendimentoIaConversa.updateMany({
+    where: { pausadaAte: { gt: new Date() } },
+    data: { pausadaAte: null },
+  });
+  return resultado.count;
 }

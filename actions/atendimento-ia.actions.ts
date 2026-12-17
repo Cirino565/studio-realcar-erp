@@ -32,3 +32,22 @@ export async function salvarAtendenteVirtual(dados: { ativo: boolean; instrucoes
   revalidatePath("/configuracoes");
   return { ok: true as const };
 }
+
+/** Tira as pausas de 12 horas: a atendente volta a responder todas as conversas. */
+export async function voltarAResponderTodas() {
+  const usuario = await requirePermission("configuracoes.gerenciar");
+  const { liberarConversasPausadas } = await import("@/lib/atendimento-ia");
+  const quantas = await liberarConversasPausadas();
+  await prisma.auditoria.create({
+    data: {
+      modulo: "Configurações",
+      acao: "Atendente virtual: voltou a responder todas",
+      entidade: "AtendimentoIaConversa",
+      entidadeId: "",
+      usuario: usuario.email,
+      detalhes: `${quantas} conversa(s) pausada(s) liberada(s).`,
+    },
+  });
+  revalidatePath("/configuracoes");
+  return { ok: true as const, quantas };
+}
