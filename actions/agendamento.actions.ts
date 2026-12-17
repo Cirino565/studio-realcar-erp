@@ -15,17 +15,8 @@ import {
 import { concluirRemarcacaoNoTx } from "@/lib/remarcacao";
 import { aplicarIndicacaoNoTx } from "@/lib/indicacao";
 import { sincronizarSinalNoTx } from "@/lib/sinal";
-import { feriadoDoDia } from "@/lib/feriados";
-import {
-  horaNoPeriodo,
-  somarDiasISO,
-  type DiaHorariosLivres,
-  type OcupadoDoDia,
-  type PeriodoHorario,
-  almocoCabe,
-  lerAlmoco,
-  nomeCurto,
-} from "@/lib/horarios-livres";
+import { calcularHorariosLivresSemana, type ResultadoHorariosLivres } from "@/lib/horarios-livres-semana";
+import { type PeriodoHorario } from "@/lib/horarios-livres";
 import {
   criarVendaNoTx,
   type VendaKitInput,
@@ -3033,17 +3024,7 @@ export async function listarHorariosPublicos(
   });
 }
 
-export type ResultadoHorariosLivres = {
-  /** Hoje em Sao Paulo, "AAAA-MM-DD". */
-  hojeISO: string;
-  inicio: string;
-  /** Primeiro dia da proxima busca ("Próxima semana"). */
-  proximoInicio: string;
-  duracao: number;
-  dias: DiaHorariosLivres[];
-  /** Feriados pulados no caminho. */
-  fechados: { data: string; motivo: string }[];
-};
+export type { ResultadoHorariosLivres } from "@/lib/horarios-livres-semana";
 
 /**
  * Horarios livres dos proximos 7 dias de atendimento de uma profissional,
@@ -3067,177 +3048,7 @@ export async function buscarHorariosLivresSemana({
   periodo?: PeriodoHorario;
 }): Promise<ResultadoHorariosLivres> {
   await requirePermission("agenda.visualizar");
-
-  const profissional = Number(profissionalId);
-  if (!Number.isInteger(profissional) || profissional <= 0) {
-    throw new Error("Escolha a profissional.");
-  }
-  const duracaoMin = Math.min(600, Math.max(15, Math.round(Number(duracao) || 60)));
-  const hojeISO = formatDateSaoPaulo(new Date());
-  const inicioISO =
-    inicio && /^\d{4}-\d{2}-\d{2}$/.test(inicio) && inicio > hojeISO ? inicio : hojeISO;
-
-  const configuracaoClinica = await prisma.configuracaoClinica.findFirst({
-    select: {
-      horarioAtendimento: true,
-      intervaloAgenda: true,
-      intervaloEntreAtendimentos: true,
-    },
-  });
-  const intervaloEntre = Math.max(0, configuracaoClinica?.intervaloEntreAtendimentos ?? 30);
-  const configuracaoHorario = parseHorarioFuncionamento(
-    configuracaoClinica?.horarioAtendimento,
-    configuracaoClinica?.intervaloAgenda || 30,
-  );
-
-  // Proximos 7 dias de atendimento (olha no maximo 3 semanas, nunca trava).
-  const diasAtendimento: { data: string; funcionamento: NonNullable<HorarioFuncionamento> }[] = [];
-  const fechados: { data: string; motivo: string }[] = [];
-  let ultimoOlhado = inicioISO;
-  for (let i = 0; i < 21 && diasAtendimento.length < 7; i += 1) {
-    const data = somarDiasISO(inicioISO, i);
-    ultimoOlhado = data;
-    const diaSemana = getDiaSemana(data);
-    const funcionamento =
-      diaSemana === 0
-        ? configuracaoHorario.domingo
-        : diaSemana === 6
-          ? configuracaoHorario.sabado
-          : configuracaoHorario.semana;
-    if (!funcionamento) continue;
-    const feriado = feriadoDoDia(data);
-    if (feriado && feriado.tipo !== "facultativo") {
-      fechados.push({ data, motivo: feriado.nome });
-      continue;
-    }
-    diasAtendimento.push({ data, funcionamento });
-  }
-
-  const proximoInicio = somarDiasISO(ultimoOlhado, 1);
-  if (diasAtendimento.length === 0) {
-    return { hojeISO, inicio: inicioISO, proximoInicio, duracao: duracaoMin, dias: [], fechados };
-  }
-
-  const inicioFaixa = parseLocalDateTime(`${diasAtendimento[0].data}T00:00`);
-  const fimFaixa = parseLocalDateTime(
-    `${somarDiasISO(diasAtendimento[diasAtendimento.length - 1].data, 1)}T00:00`,
-  );
-
-  const [agendamentos, bloqueios] = await Promise.all([
-    prisma.agendamento.findMany({
-      where: {
-        profissionalId: profissional,
-        data: { gte: inicioFaixa, lt: fimFaixa },
-        status: { notIn: ["Cancelado"] },
-      },
-      select: {
-        data: true,
-        duracao: true,
-        procedimento: true,
-        preReserva: true,
-        cliente: { select: { nome: true } },
-      },
-    }),
-    prisma.bloqueioAgenda.findMany({
-      where: {
-        profissionalId: profissional,
-        data: { gte: inicioFaixa, lt: fimFaixa },
-        status: "Ativo",
-      },
-      select: { data: true, duracao: true, motivo: true },
-    }),
-  ]);
-
-  // Ocupado de cada dia, ja com o intervalo entre atendimentos dos dois lados.
-  const ocupadoPorDia = new Map<string, { inicio: number; fim: number }[]>();
-  // O mesmo, para a tela: quem esta marcado e os bloqueios (em minutos do dia).
-  const visivelPorDia = new Map<string, (OcupadoDoDia & { ini: number; fimMin: number })[]>();
-  for (const item of [
-    ...agendamentos.map((ag) => ({ ...ag, motivo: null as string | null })),
-    ...bloqueios.map((bl) => ({ ...bl, procedimento: null as string | null, preReserva: null as string | null, cliente: null })),
-  ]) {
-    const inicioItem = new Date(item.data);
-    const dia = formatDateSaoPaulo(inicioItem);
-    const lista = ocupadoPorDia.get(dia) ?? [];
-    lista.push({
-      inicio: addMinutes(inicioItem, -intervaloEntre).getTime(),
-      fim: addMinutes(inicioItem, (item.duracao || 0) + intervaloEntre).getTime(),
-    });
-    ocupadoPorDia.set(dia, lista);
-
-    const ini = minutosDoHorario(formatHourMinute(inicioItem));
-    const fimMin = ini + (item.duracao || 0);
-    const hhmm = (minutos: number) =>
-      `${String(Math.floor(minutos / 60)).padStart(2, "0")}:${String(minutos % 60).padStart(2, "0")}`;
-    const visiveis = visivelPorDia.get(dia) ?? [];
-    visiveis.push({
-      ini,
-      fimMin,
-      inicio: hhmm(ini),
-      fim: hhmm(fimMin),
-      tipo: item.cliente ? "agendamento" : "bloqueio",
-      titulo: item.cliente ? nomeCurto(item.cliente.nome) : item.motivo || "Bloqueado",
-      detalhe: item.cliente
-        ? `${item.procedimento || ""}${item.preReserva === "PENDENTE" ? " · pré-reserva" : ""}`
-        : undefined,
-    });
-    visivelPorDia.set(dia, visiveis);
-  }
-
-  const agora = Date.now();
-  const passo = Math.max(5, configuracaoHorario.intervalo || 30);
-  // Almoco da agenda (Configuracoes): nao oferece horario que tire o almoco.
-  const almoco = lerAlmoco(configuracaoClinica?.horarioAtendimento);
-  const dias: DiaHorariosLivres[] = diasAtendimento.map(({ data, funcionamento }) => {
-    const fechamento = minutosDoHorario(funcionamento.fechamento);
-    const ocupados = ocupadoPorDia.get(data) ?? [];
-    const visiveis = (visivelPorDia.get(data) ?? []).sort((a, b) => a.ini - b.ini);
-    const horarios = gerarSlotsDisponibilidade(funcionamento, configuracaoHorario.intervalo).filter(
-      (hora) => {
-        if (!horaNoPeriodo(hora, periodo)) return false;
-        if (minutosDoHorario(hora) + duracaoMin > fechamento) return false;
-        const inicioNovo = montarHorario(data, hora).getTime();
-        if (inicioNovo <= agora) return false;
-        const fimNovo = inicioNovo + duracaoMin * 60_000;
-        return ocupados.every((item) => !(item.inicio < fimNovo && item.fim > inicioNovo));
-      },
-    );
-    // Almoco: vale nos dias marcados, se ainda nao houver bloqueio de almoco.
-    const temBloqueioAlmoco = visiveis.some(
-      (item) => item.tipo === "bloqueio" && /almo/i.test(item.titulo),
-    );
-    const cuidaAlmoco =
-      almoco.ativo && almoco.dias.includes(getDiaSemana(data)) && !temBloqueioAlmoco;
-    const ocupadosMin = visiveis.map((item) => ({ ini: item.ini, fim: item.fimMin }));
-    const semAlmoco = cuidaAlmoco && !almocoCabe(ocupadosMin, almoco);
-    if (cuidaAlmoco && !semAlmoco) {
-      const comAlmoco = horarios.filter((hora) => {
-        const ini = minutosDoHorario(hora);
-        return almocoCabe([...ocupadosMin, { ini, fim: ini + duracaoMin }], almoco);
-      });
-      horarios.splice(0, horarios.length, ...comAlmoco);
-    }
-    // "Colado": o primeiro horario possivel depois de um atendimento/bloqueio,
-    // ou o que termina logo antes do proximo. Encaixa sem deixar buraco.
-    const colados = horarios.filter((hora) => {
-      const ini = minutosDoHorario(hora);
-      const fim = ini + duracaoMin;
-      return visiveis.some(
-        (item) =>
-          (ini >= item.fimMin + intervaloEntre && ini < item.fimMin + intervaloEntre + passo) ||
-          (fim + intervaloEntre <= item.ini && fim + intervaloEntre > item.ini - passo),
-      );
-    });
-    return {
-      data,
-      horarios,
-      semAlmoco,
-      colados,
-      ocupados: visiveis.map(({ inicio, fim, tipo, titulo, detalhe }) => ({ inicio, fim, tipo, titulo, detalhe })),
-    };
-  });
-
-  return { hojeISO, inicio: inicioISO, proximoInicio, duracao: duracaoMin, dias, fechados };
+  return calcularHorariosLivresSemana({ profissionalId, duracao, inicio, periodo });
 }
 
 export async function buscarDisponibilidadeAgenda({

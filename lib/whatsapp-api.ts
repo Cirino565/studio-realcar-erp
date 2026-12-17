@@ -901,3 +901,54 @@ export async function enviarLembreteRemarcarWhatsapp(dados: {
     return { ok: false as const, erro: "Sem resposta da Telnyx.", template };
   }
 }
+
+// ---------------------------------------------------------------------------
+// Atendente virtual (IA): responde as clientes com texto livre (so dentro das
+// 24 horas depois da ultima mensagem dela, regra do WhatsApp).
+//
+//   ATENDIMENTO_IA         desligado (padrao) | teste | ligado
+//                          teste = so responde o WHATSAPP_TELEFONE_TESTE
+//   ANTHROPIC_API_KEY      chave da IA (vai direto no Railway)
+//   ATENDIMENTO_IA_MODELO  opcional (padrao claude-haiku-5-5)
+
+export function modoAtendimentoIa(): ModoConfirmacao {
+  if (!process.env.TELNYX_API_KEY || !process.env.WHATSAPP_NUMERO_STUDIO || !process.env.ANTHROPIC_API_KEY) {
+    return "desligado";
+  }
+  const modo = (process.env.ATENDIMENTO_IA || "").trim().toLowerCase();
+  if (modo === "ligado") return "ligado";
+  if (modo === "teste" && process.env.WHATSAPP_TELEFONE_TESTE) return "teste";
+  return "desligado";
+}
+
+/** Texto livre (sem modelo). `para` e o numero como o WhatsApp mandou. */
+export async function enviarTextoWhatsapp(para: string, texto: string) {
+  const chave = process.env.TELNYX_API_KEY;
+  const de = telefoneInternacional(process.env.WHATSAPP_NUMERO_STUDIO);
+  const digitos = para.replace(/\D/g, "");
+  if (!chave || !de) return { ok: false as const, erro: "WhatsApp automático não configurado." };
+  if (digitos.length < 12 || digitos.length > 13) return { ok: false as const, erro: "Telefone inválido." };
+  const perfil = (process.env.TELNYX_MESSAGING_PROFILE_ID || "").trim();
+  try {
+    const resposta = await fetch(URL_TELNYX, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from: de,
+        to: `+${digitos}`,
+        ...(perfil ? { messaging_profile_id: perfil } : {}),
+        whatsapp_message: { type: "text", text: { body: texto.slice(0, 4000) } },
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!resposta.ok) {
+      const corpo = (await resposta.text().catch(() => "")).slice(0, 500);
+      console.error("[whatsapp] texto recusado", resposta.status, corpo);
+      return { ok: false as const, erro: `Telnyx respondeu ${resposta.status}.` };
+    }
+    return { ok: true as const };
+  } catch (erro) {
+    console.error("[whatsapp] falha ao mandar texto", erro);
+    return { ok: false as const, erro: "Sem resposta da Telnyx." };
+  }
+}

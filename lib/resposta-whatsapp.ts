@@ -2,8 +2,9 @@ import crypto from "node:crypto";
 
 import { prisma } from "@/lib/prisma";
 import { enviarPush } from "@/lib/push";
-import { registrarLeadDoAnuncio } from "@/lib/lead-anuncio-whatsapp";
+import { nomePerfilDoAviso, registrarLeadDoAnuncio } from "@/lib/lead-anuncio-whatsapp";
 import { registrarContatoWhatsapp } from "@/lib/contato-whatsapp";
+import { lerMensagemWhatsapp, registrarMensagemDaCliente, registrarMensagemDaEquipe } from "@/lib/atendimento-ia";
 import { finalTelefone } from "@/lib/whatsapp-api";
 
 // Respostas das clientes aos botoes da confirmacao (Confirmo / Preciso remarcar)
@@ -105,6 +106,16 @@ export async function processarEventoWhatsapp(corpo: string) {
   let acao = "registrado";
   let agendamentoId: number | null = null;
 
+  // Atendente virtual: o que a equipe mandou pelo aplicativo (eco) e o texto
+  // da cliente (para responder e lembrar o assunto).
+  const lida = lerMensagemWhatsapp(corpo);
+  if (lida?.eco) {
+    acao = await registrarMensagemDaEquipe(lida).catch((erro) => {
+      console.error("[atendimento-ia] erro ao registrar eco", erro);
+      return "eco: erro";
+    });
+  }
+
   const respostaRemarcar = recebida && telefone ? await tratarBotaoRemarcar(corpo, telefone) : null;
   const respostaAniversario =
     !respostaRemarcar && recebida && telefone ? await tratarBotaoAniversario(corpo, telefone) : null;
@@ -157,6 +168,14 @@ export async function processarEventoWhatsapp(corpo: string) {
       } catch (erro) {
         console.error("[whatsapp] erro ao criar lead do WhatsApp", erro);
         acao = "contato: erro ao criar lead";
+      }
+      if (lida && !lida.eco) {
+        try {
+          const ia = await registrarMensagemDaCliente(lida, nomePerfilDoAviso(corpo));
+          if (ia) acao = `${acao} · ${ia}`;
+        } catch (erro) {
+          console.error("[atendimento-ia] erro ao guardar mensagem", erro);
+        }
       }
     }
   }

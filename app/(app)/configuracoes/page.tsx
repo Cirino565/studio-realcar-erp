@@ -1,5 +1,7 @@
 import { requirePagePermission } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { modoAtendimentoIa } from "@/lib/whatsapp-api";
+import { MAX_POR_MES, respostasNoMes } from "@/lib/atendimento-ia";
 import ConfiguracoesClient from "./components/ConfiguracoesClient";
 import type { ConfiguracaoClinicaView } from "./types";
 
@@ -98,6 +100,29 @@ export default async function ConfiguracoesPage() {
     })
     .catch(() => []);
 
+  // Atendente virtual (IA): botao, instrucoes e quanto respondeu hoje.
+  const inicioHoje = new Date(`${new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" })}T00:00:00-03:00`);
+  const [respostasHoje, conversasHoje, respostasMes] = await Promise.all([
+    prisma.atendimentoIaMensagem.count({ where: { autor: "IA", createdAt: { gte: inicioHoje } } }).catch(() => 0),
+    prisma.atendimentoIaMensagem
+      .groupBy({ by: ["chave"], where: { autor: "IA", createdAt: { gte: inicioHoje } } })
+      .then((lista) => lista.length)
+      .catch(() => 0),
+    respostasNoMes().catch(() => 0),
+  ]);
+  const configIa = await prisma.configuracaoClinica
+    .findFirst({ select: { atendimentoIaAtivo: true, atendimentoIaInstrucoes: true } })
+    .catch(() => null);
+  const atendenteVirtual = {
+    ativo: configIa?.atendimentoIaAtivo ?? true,
+    instrucoes: configIa?.atendimentoIaInstrucoes ?? "",
+    modoServidor: modoAtendimentoIa(),
+    respostasHoje,
+    conversasHoje,
+    respostasMes,
+    tetoMes: MAX_POR_MES,
+  };
+
   return (
     <ConfiguracoesClient
       configuracao={configuracao ?? buildDefaultConfiguracao()}
@@ -108,6 +133,7 @@ export default async function ConfiguracoesPage() {
       anamneseModelos={anamneseModelos}
       motivosPerda={motivosPerda}
       numerosIgnorados={numerosIgnorados}
+      atendenteVirtual={atendenteVirtual}
     />
   );
 }

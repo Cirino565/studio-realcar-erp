@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import NumerosIgnorados, { type NumeroIgnoradoView } from "./NumerosIgnorados";
+import AtendenteVirtual, { type AtendenteVirtualView } from "./AtendenteVirtual";
 import type * as React from "react";
 import { useMemo, useState, useTransition } from "react";
 import {
@@ -72,6 +73,7 @@ type Props = {
   anamneseModelos: AnamneseModeloView[];
   motivosPerda: CadastroAuxiliarView[];
   numerosIgnorados?: NumeroIgnoradoView[];
+  atendenteVirtual?: AtendenteVirtualView;
 };
 
 type FieldProps = {
@@ -1114,6 +1116,7 @@ export default function ConfiguracoesClient({
   anamneseModelos,
   motivosPerda,
   numerosIgnorados = [],
+  atendenteVirtual,
 }: Props) {
   const [activeTab, setActiveTab] = useState<ConfiguracoesTab>("clinica");
   // Busca dos cadastros auxiliares (origens, interesses, motivos, servicos).
@@ -1788,6 +1791,7 @@ export default function ConfiguracoesClient({
               </div>
             </section>
           )}
+          {activeTab === "mensagens" && atendenteVirtual ? <AtendenteVirtual dados={atendenteVirtual} /> : null}
 
           {activeTab === "identidade" && (
             <section className="rounded-[2rem] border border-white/[0.10] bg-white/[0.06] p-5 shadow-xl shadow-black/10 sm:p-6">

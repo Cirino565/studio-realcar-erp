@@ -836,6 +836,10 @@ model ConfiguracaoClinica {
   metaImpostoPercentual Float    @default(12.15)
   // Ajuste/impostos do Google Ads sobre o gasto (vale a partir de 01/01/2027).
   googleImpostoPercentual Float  @default(2.9)
+  // Atendente virtual (IA) do WhatsApp: botao liga/desliga (o Railway tambem
+  // precisa de ATENDIMENTO_IA=ligado) e instrucoes extras escritas pela equipe.
+  atendimentoIaAtivo    Boolean  @default(true)
+  atendimentoIaInstrucoes String?
   moeda                 String   @default("BRL")
   timezone              String   @default("America/Sao_Paulo")
   // Envia tambem uma conversao por procedimento ao Google Ads (ex.: "Venda Real - Limpeza de Pele").
@@ -1161,4 +1165,32 @@ model ContatoWhatsapp {
   updatedAt          DateTime @updatedAt
 
   @@index([status])
+}
+
+// Atendente virtual (IA) do WhatsApp: uma linha por conversa.
+model AtendimentoIaConversa {
+  // DDD + 8 ultimos digitos (mesma chave dos outros cadastros).
+  chave          String    @id
+  // Numero exatamente como o WhatsApp mandou (para responder).
+  numeroEnvio    String
+  nomePerfil     String?
+  // Equipe entrou na conversa ou a IA passou o atendimento: IA quieta ate aqui.
+  pausadaAte     DateTime?
+  apresentouEm   DateTime?
+  diaRespostas   String?
+  respostasNoDia Int       @default(0)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+}
+
+// Mensagens da conversa (CLIENTE | IA | EQUIPE), so para a IA ter o contexto.
+model AtendimentoIaMensagem {
+  id        Int      @id @default(autoincrement())
+  chave     String
+  autor     String
+  texto     String
+  createdAt DateTime @default(now())
+
+  @@index([chave, createdAt])
+  @@index([createdAt])
 }
