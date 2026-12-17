@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 
 import { prisma } from "@/lib/prisma";
 import { enviarPush } from "@/lib/push";
-import { nomePerfilDoAviso, registrarLeadDoAnuncio } from "@/lib/lead-anuncio-whatsapp";
+import { lerReferralDoAviso, nomePerfilDoAviso, registrarLeadDoAnuncio } from "@/lib/lead-anuncio-whatsapp";
 import { registrarContatoWhatsapp } from "@/lib/contato-whatsapp";
 import { lerMensagemWhatsapp, registrarMensagemDaCliente, registrarMensagemDaEquipe } from "@/lib/atendimento-ia";
 import { finalTelefone } from "@/lib/whatsapp-api";
@@ -176,7 +176,12 @@ export async function processarEventoWhatsapp(corpo: string) {
       }
       if (lida && !lida.eco) {
         try {
-          const ia = await registrarMensagemDaCliente(lida, nomePerfilDoAviso(corpo));
+          // Veio de anuncio (Instagram/Facebook): a IA fica sabendo de qual.
+          const anuncio = lerReferralDoAviso(corpo)?.referral;
+          const deOnde = anuncio
+            ? [anuncio.headline, anuncio.body].filter(Boolean).join(" — ").slice(0, 300) || "anúncio do Instagram/Facebook"
+            : "";
+          const ia = await registrarMensagemDaCliente(lida, nomePerfilDoAviso(corpo), deOnde);
           if (ia) acao = `${acao} · ${ia}`;
         } catch (erro) {
           console.error("[atendimento-ia] erro ao guardar mensagem", erro);

@@ -176,7 +176,7 @@ export async function registrarMensagemDaEquipe(lida: MensagemLida) {
 }
 
 /** Mensagem da cliente (sem botao): guarda e agenda a resposta da IA. */
-export async function registrarMensagemDaCliente(lida: MensagemLida, nomePerfil: string) {
+export async function registrarMensagemDaCliente(lida: MensagemLida, nomePerfil: string, anuncio = "") {
   if (lida.tipo === "ignorar") return null;
   const chave = chaveDaConversa(lida.numero);
   const digitos = lida.numero.replace(/\D/g, "");
@@ -186,7 +186,7 @@ export async function registrarMensagemDaCliente(lida: MensagemLida, nomePerfil:
     create: { chave, numeroEnvio: digitos, nomePerfil: nomePerfil || null },
     update: { numeroEnvio: digitos, ...(nomePerfil ? { nomePerfil } : {}) },
   });
-  await guardarMensagem(chave, "CLIENTE", lida.texto);
+  await guardarMensagem(chave, "CLIENTE", anuncio ? `${lida.texto}\n[ela chegou clicando no anúncio: ${anuncio}]` : lida.texto);
 
   if (modoAtendimentoIa() === "desligado") return null;
   agendarResposta(chave);
@@ -504,7 +504,14 @@ async function montarContexto(numero: string, agora: Date): Promise<Contexto> {
       );
     }
   } else if (lead) {
+    const doLead = await prisma.lead
+      .findUnique({ where: { id: lead.id }, select: { interesse: true, origem: true, campanha: { select: { nome: true } } } })
+      .catch(() => null);
     linhas.push(`Ela ainda não é cliente; está no funil de contatos como ${lead.nome}.`);
+    if (doLead?.interesse) linhas.push(`Interesse dela: ${doLead.interesse}.`);
+    if (doLead?.origem || doLead?.campanha?.nome) {
+      linhas.push(`Chegou por: ${[doLead.origem, doLead.campanha?.nome].filter(Boolean).join(" — ")}.`);
+    }
   } else {
     linhas.push("Pessoa nova: ainda não é cliente.");
   }
@@ -598,6 +605,7 @@ Venda como uma ótima atendente de clínica: escuta, se interessa pela cliente e
 - Nunca termine todas as mensagens do mesmo jeito. Varie: às vezes uma pergunta sobre ela, às vezes um comentário, às vezes o convite para agendar.
 
 ANÚNCIOS E SITE DO STUDIO
+- Se ela chegou por um anúncio (veja "Interesse dela", "Chegou por" ou a marca [ela chegou clicando no anúncio: ...]), você JÁ SABE o procedimento: nunca pergunte "por qual procedimento ou anúncio você chegou". Fale direto dele. Ex.: "Posso ter mais informações?" depois do anúncio da limpeza: explique a limpeza.
 - Mensagem com "Código de atendimento: SR-..." vem do site/anúncio do Google; mensagem pronta como "Olá! Tenho interesse..." pode vir do anúncio do Instagram. Não comente o código.
 - O site e os anúncios chamam os preços da tabela de "condição especial". Se a cliente citar uma condição ou um valor IGUAL ao da tabela, confirme com entusiasmo ("Isso mesmo! A condição especial da limpeza é *R$ 148,00*…"). Nunca diga que não existe condição especial, nunca desminta o anúncio.
 - Se ela citar um valor MENOR que o da tabela, não diga "não temos": informe com gentileza o valor de hoje e diga que a equipe confirma qualquer condição que ela tenha visto.
