@@ -2,7 +2,14 @@ import { prisma } from "@/lib/prisma";
 import { agoraSaoPaulo, inicioDia, primeiroNome } from "@/lib/aniversario-automatico";
 import { chamadasRecentes } from "@/lib/contato-recente";
 import { diaSemAtendimento } from "@/lib/janela-confirmacao";
-import { enviarLembreteRemarcarWhatsapp, horaEnvioConfirmacao, modoLembreteRemarcar } from "@/lib/whatsapp-api";
+import { guardarMensagemAutomatica } from "@/lib/atendimento-ia";
+import {
+  enviarLembreteRemarcarWhatsapp,
+  enviarModeloNomeProcedimento,
+  horaEnvioConfirmacao,
+  modoLembreteRemarcar,
+  templateDaFalta,
+} from "@/lib/whatsapp-api";
 
 // "Vamos remarcar?" sozinho para quem esta na lista "Para remarcar":
 //  - sem escolha: 5 dias depois de desmarcar/faltar (so quem desmarcou nos
@@ -199,4 +206,73 @@ export async function enviarLembretesRemarcar(agora: Date = new Date()) {
     enviados += 1;
   }
   return { enviados, motivo: "ligado" };
+}
+
+/**
+ * "Sentimos sua falta hoje" (modelo cliente_faltou), na hora em que a equipe
+ * marca "Faltou" na Agenda. So no mesmo dia do horario (o texto diz "hoje"),
+ * das 8h as 21h, com o "Vamos remarcar?" ligado. Conta como a mensagem de
+ * remarcar (nao sai outra 5 dias depois). Devolve true quando foi enviada;
+ * false = a equipe manda a mensagem pronta pelo WhatsApp, como antes.
+ */
+export async function enviarFaltaAutomatica(agendamentoId: number, agora: Date = new Date()) {
+  if (modoLembreteRemarcar() !== "ligado") return false;
+  const { hojeISO, hora } = agoraSaoPaulo(agora);
+  if (hora < 8 || hora >= 21) return false;
+
+  const item = await prisma.agendamento.findUnique({
+    where: { id: agendamentoId },
+    select: {
+      id: true,
+      data: true,
+      status: true,
+      clienteId: true,
+      procedimento: true,
+      semMensagemAutomatica: true,
+      remarcarMensagemEm: true,
+      cliente: { select: { nome: true, whatsapp: true, telefone: true, status: true, reativacaoSituacao: true } },
+    },
+  });
+  if (!item || item.status !== "Faltou" || item.semMensagemAutomatica || item.remarcarMensagemEm) return false;
+  if (item.data.toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }) !== hojeISO) return false;
+  if (item.cliente.status === "Inativa" || item.cliente.reativacaoSituacao === "Não quer mais") return false;
+  const telefone = (item.cliente.whatsapp || item.cliente.telefone || "").trim();
+  const nome = primeiroNome(item.cliente.nome);
+  if (!telefone || !nome) return false;
+
+  const procedimento = item.procedimento.trim().toLocaleLowerCase("pt-BR");
+  const resultado = await enviarModeloNomeProcedimento({
+    template: templateDaFalta(),
+    telefone,
+    primeiroNome: nome,
+    procedimento,
+    botoes: [`REMARCAR_SIM:${item.id}`, `REMARCAR_DEPOIS:${item.id}`],
+  });
+  if (!resultado.ok) {
+    await prisma.whatsappEvento
+      .create({ data: { tipo: "falta-erro", telefone, agendamentoId: item.id, acao: `erro: ${resultado.erro} (${item.cliente.nome})`, bruto: "{}" } })
+      .catch(() => undefined);
+    return false;
+  }
+  const texto = `Oi, ${nome}! Sentimos sua falta hoje no horário de ${procedimento} 💛 Imprevistos acontecem! Quer que a gente separe um novo horário pra você? [Quero remarcar] [Agora não]`;
+  await prisma.$transaction([
+    prisma.agendamento.update({ where: { id: item.id }, data: { remarcarMensagemEm: agora } }),
+    prisma.comunicacaoRegistro.create({
+      data: {
+        clienteId: item.clienteId,
+        agendamentoId: item.id,
+        destinatarioNome: item.cliente.nome,
+        telefone,
+        categoria: "Falta",
+        canal: "WhatsApp",
+        mensagem: `Falta (automático, ${resultado.template}): ${texto}`,
+        status: "Enviada",
+        usuario: "Envio automático",
+        abertoEm: agora,
+        enviadoEm: agora,
+      },
+    }),
+  ]);
+  await guardarMensagemAutomatica(telefone, texto);
+  return true;
 }

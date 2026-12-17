@@ -7,6 +7,7 @@ import { avisarMudancaAgendamento } from "@/lib/aviso-agendamento";
 import { decodificarMensagemModelo } from "@/lib/mensagem-modelo.server";
 import { prisma } from "@/lib/prisma";
 import { dataHoraCurta, horasAteOHorario } from "@/lib/remarcacao";
+import { enviarFaltaAutomatica } from "@/lib/remarcar-automatico";
 
 export type DecisaoSinal = "GUARDAR" | "RETER" | "DEVOLVER";
 
@@ -243,9 +244,18 @@ export async function desmarcarAgendamento(dados: {
     });
   }
 
-  // Faltou: devolve a mensagem pronta para abrir no WhatsApp da cliente.
+  // Faltou hoje (e vai remarcar, sem sinal retido para explicar): a mensagem
+  // sai sozinha pelo WhatsApp. Senao, devolve a mensagem pronta para abrir no
+  // WhatsApp da cliente.
+  const automatico =
+    dados.tipo === "FALTOU" && dados.vaiRemarcar && resultado.cliente && resultado.decisao !== "RETER"
+      ? await enviarFaltaAutomatica(id).catch((erro) => {
+          console.error("[whatsapp] erro na mensagem automática de falta", erro);
+          return false;
+        })
+      : false;
   const mensagem =
-    dados.tipo === "FALTOU" && resultado.cliente
+    !automatico && dados.tipo === "FALTOU" && resultado.cliente
       ? await montarMensagemFalta({
           nome: resultado.cliente.nome,
           procedimento: resultado.procedimento,
@@ -258,6 +268,7 @@ export async function desmarcarAgendamento(dados: {
     ok: true as const,
     status: resultado.status,
     decisao: resultado.decisao,
+    automatico,
     mensagem,
     telefone: resultado.cliente ? resultado.cliente.whatsapp || resultado.cliente.telefone || null : null,
   };

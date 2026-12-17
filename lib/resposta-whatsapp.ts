@@ -5,7 +5,7 @@ import { enviarPush } from "@/lib/push";
 import { lerReferralDoAviso, nomePerfilDoAviso, registrarLeadDoAnuncio } from "@/lib/lead-anuncio-whatsapp";
 import { registrarContatoWhatsapp } from "@/lib/contato-whatsapp";
 import { lerMensagemWhatsapp, registrarMensagemDaCliente, registrarMensagemDaEquipe } from "@/lib/atendimento-ia";
-import { finalTelefone } from "@/lib/whatsapp-api";
+import { finalTelefone, modoAtendimentoIa } from "@/lib/whatsapp-api";
 
 // Respostas das clientes aos botoes da confirmacao (Confirmo / Preciso remarcar)
 // e do aniversario (Quero agendar / Nao quero receber).
@@ -121,11 +121,23 @@ export async function processarEventoWhatsapp(corpo: string) {
     });
   }
 
-  const respostaRemarcar = recebida && telefone ? await tratarBotaoRemarcar(corpo, telefone) : null;
+  const respostaLead = recebida && telefone ? await tratarBotaoLead(corpo, telefone) : null;
+  const respostaRemarcar = !respostaLead && recebida && telefone ? await tratarBotaoRemarcar(corpo, telefone) : null;
   const respostaAniversario =
-    !respostaRemarcar && recebida && telefone ? await tratarBotaoAniversario(corpo, telefone) : null;
+    !respostaLead && !respostaRemarcar && recebida && telefone ? await tratarBotaoAniversario(corpo, telefone) : null;
 
-  if (respostaRemarcar) {
+  // "Quero agendar" (ultima chamada do lead) e "Quero remarcar": a atendente
+  // virtual (se ligada) ja continua a conversa oferecendo horarios.
+  const iaContinua = respostaLead === ACAO_LEAD_QUER || respostaRemarcar === ACAO_REMARCAR_QUER;
+  if (iaContinua && lida && !lida.eco) {
+    await registrarMensagemDaCliente(lida, nomePerfilDoAviso(corpo)).catch((erro) =>
+      console.error("[atendimento-ia] erro ao guardar mensagem do botão", erro),
+    );
+  }
+
+  if (respostaLead) {
+    acao = respostaLead;
+  } else if (respostaRemarcar) {
     acao = respostaRemarcar;
   } else if (respostaAniversario) {
     acao = respostaAniversario;
@@ -426,11 +438,114 @@ async function tratarBotaoRemarcar(corpo: string, telefone: string): Promise<str
   });
   await enviarPush({
     titulo: "Quer remarcar",
-    corpo: `${agendamento.cliente.nome}\n${agendamento.procedimento}\nTocou em "Quero remarcar". Chame no WhatsApp para combinar o dia.`,
+    corpo: `${agendamento.cliente.nome}\n${agendamento.procedimento}\nTocou em "Quero remarcar". ${
+      modoAtendimentoIa() === "ligado" ? "A atendente virtual já está oferecendo horários." : "Chame no WhatsApp para combinar o dia."
+    }`,
     url: "/agenda",
     tag: `remarcar-${agendamento.id}`,
   }).catch(() => undefined);
-  return "remarcar: quer remarcar (equipe avisada)";
+  return ACAO_REMARCAR_QUER;
+}
+
+const ACAO_REMARCAR_QUER = "remarcar: quer remarcar (equipe avisada)";
+const ACAO_LEAD_QUER = "última chamada: quer agendar (equipe avisada)";
+
+// ---------------------------------------------------------------------------
+// Botoes da ultima chamada do lead (Quero agendar / Nao tenho interesse).
+
+/**
+ * "Quero agendar": o lead volta para o funil (Aguardando resposta) e a equipe
+ * e avisada. "Nao tenho interesse": fica em Perdido com o motivo "Sem
+ * interesse". Devolve null quando o aviso nao e desses botoes.
+ */
+async function tratarBotaoLead(corpo: string, telefone: string): Promise<string | null> {
+  const codigo = corpo.match(/\b(LEAD_AGENDAR|LEAD_SAIR):(\d{1,9})\b/);
+  let pedido: "AGENDAR" | "SAIR" | null = codigo ? (codigo[1] === "LEAD_AGENDAR" ? "AGENDAR" : "SAIR") : null;
+  const porTexto = !pedido;
+  if (!pedido) {
+    const conteudo = normalizar(corpo);
+    if (/"(text|title|body)"\s*:\s*"nao tenho interesse"/.test(conteudo)) pedido = "SAIR";
+    else if (/"(text|title|body)"\s*:\s*"quero agendar"/.test(conteudo)) pedido = "AGENDAR";
+  }
+  if (!pedido) return null;
+
+  const id = codigo ? Number(codigo[2]) : null;
+  if (id === 0) {
+    if (pedido === "AGENDAR") {
+      await enviarPush({
+        titulo: "Teste da última chamada",
+        corpo: 'O botão "Quero agendar" funcionou. Com leads de verdade, este aviso traz o nome dela.',
+        url: "/marketing",
+        tag: "ultima-chamada-teste",
+      }).catch(() => undefined);
+      return "teste última chamada: quero agendar (aviso enviado)";
+    }
+    return "teste última chamada: não tenho interesse (nada mudou)";
+  }
+
+  const final = finalTelefone(telefone);
+  if (final.length !== 8) return null;
+  const selecao = { id: true, nome: true, telefone: true, etapa: true, interesse: true } as const;
+  let lead = id ? await prisma.lead.findUnique({ where: { id }, select: selecao }) : null;
+  if (lead && finalTelefone(lead.telefone) !== final) lead = null;
+  if (!lead) {
+    // Sem codigo: so vale se ela recebeu a ultima chamada nos ultimos 10 dias
+    // ("Quero agendar" tambem existe em outras mensagens).
+    const recentes = await prisma.lead.findMany({
+      where: { reativacaoEnviadaEm: { gte: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000) } },
+      select: selecao,
+      orderBy: { reativacaoEnviadaEm: "desc" },
+      take: 50,
+    });
+    lead = recentes.find((item) => finalTelefone(item.telefone) === final) ?? null;
+  }
+  if (!lead) return porTexto ? null : "última chamada: lead não encontrado";
+
+  const agora = new Date();
+  if (pedido === "SAIR") {
+    await prisma.$transaction([
+      prisma.lead.update({
+        where: { id: lead.id },
+        data: {
+          ...(lead.etapa === "Perdido" ? { motivoPerda: "Sem interesse" } : {}),
+          reativacaoResultado: "RESPONDEU",
+          reativacaoResultadoEm: agora,
+        },
+      }),
+      prisma.leadInteracao.create({
+        data: { leadId: lead.id, tipo: "Reativação", descricao: 'Tocou em "Não tenho interesse" na última chamada.' },
+      }),
+    ]);
+    return "última chamada: não tem interesse";
+  }
+
+  const reabrir = lead.etapa === "Perdido";
+  await prisma.$transaction([
+    prisma.lead.update({
+      where: { id: lead.id },
+      data: {
+        reativacaoResultado: "RESPONDEU",
+        reativacaoResultadoEm: agora,
+        ...(reabrir ? { etapa: "Aguardando resposta", motivoPerda: null, proximoContatoEm: agora } : {}),
+      },
+    }),
+    prisma.leadInteracao.create({
+      data: {
+        leadId: lead.id,
+        tipo: "Reativação",
+        descricao: `Tocou em "Quero agendar" na última chamada.${reabrir ? " Voltou para Aguardando resposta." : ""}`,
+      },
+    }),
+  ]);
+  await enviarPush({
+    titulo: "Lead quer agendar",
+    corpo: `${lead.nome}${lead.interesse ? ` · ${lead.interesse}` : ""}\nTocou em "Quero agendar" na última chamada. ${
+      modoAtendimentoIa() === "ligado" ? "A atendente virtual já está oferecendo horários." : "Chame no WhatsApp."
+    }`,
+    url: "/marketing",
+    tag: `lead-agendar-${lead.id}`,
+  }).catch(() => undefined);
+  return ACAO_LEAD_QUER;
 }
 
 // ---------------------------------------------------------------------------

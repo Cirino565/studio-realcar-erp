@@ -952,3 +952,92 @@ export async function enviarTextoWhatsapp(para: string, texto: string) {
     return { ok: false as const, erro: "Sem resposta da Telnyx." };
   }
 }
+
+// ---------------------------------------------------------------------------
+// Modelos com nome + procedimento e dois botoes de resposta rapida:
+//  - cliente_faltou ("Sentimos sua falta hoje"): sai na hora em que a equipe
+//    marca "Faltou" (mesmo interruptor do "Vamos remarcar?");
+//  - ultima_chamada_lead: para o lead que foi para Perdido sem responder.
+//
+//   WHATSAPP_ULTIMA_CHAMADA_LEAD   desligado (padrao) | teste | ligado
+//   WHATSAPP_TEMPLATE_FALTOU       nome do modelo (padrao cliente_faltou)
+//   WHATSAPP_TEMPLATE_ULTIMA_CHAMADA  nome do modelo (padrao ultima_chamada_lead)
+
+export function modoUltimaChamadaLead(): ModoConfirmacao {
+  if (!process.env.TELNYX_API_KEY || !process.env.WHATSAPP_NUMERO_STUDIO) return "desligado";
+  const modo = (process.env.WHATSAPP_ULTIMA_CHAMADA_LEAD || "").trim().toLowerCase();
+  if (modo === "ligado") return "ligado";
+  if (modo === "teste" && process.env.WHATSAPP_TELEFONE_TESTE) return "teste";
+  return "desligado";
+}
+
+export function templateDaFalta() {
+  return (process.env.WHATSAPP_TEMPLATE_FALTOU || "").trim() || "cliente_faltou";
+}
+
+export function templateDaUltimaChamada() {
+  return (process.env.WHATSAPP_TEMPLATE_ULTIMA_CHAMADA || "").trim() || "ultima_chamada_lead";
+}
+
+export async function enviarModeloNomeProcedimento(dados: {
+  template: string;
+  telefone: string;
+  primeiroNome: string;
+  procedimento: string;
+  /** Codigos dos dois botoes (ex.: REMARCAR_SIM:12, REMARCAR_DEPOIS:12). */
+  botoes: [string, string];
+}) {
+  const chave = process.env.TELNYX_API_KEY;
+  const de = telefoneInternacional(process.env.WHATSAPP_NUMERO_STUDIO);
+  const para = telefoneInternacional(dados.telefone);
+  const template = dados.template;
+  if (!chave || !de) return { ok: false as const, erro: "WhatsApp automático não configurado.", template };
+  if (!para) return { ok: false as const, erro: "Telefone inválido.", template };
+
+  const perfil = (process.env.TELNYX_MESSAGING_PROFILE_ID || "").trim();
+  const corpo = {
+    from: de,
+    to: para,
+    ...(perfil ? { messaging_profile_id: perfil } : {}),
+    whatsapp_message: {
+      type: "template",
+      template: {
+        name: template,
+        language: { policy: "deterministic", code: "pt_BR" },
+        components: [
+          {
+            type: "body",
+            parameters: [
+              { type: "text", text: textoVariavel(dados.primeiroNome) },
+              { type: "text", text: textoVariavel(dados.procedimento) },
+            ],
+          },
+          ...dados.botoes.map((payload, index) => ({
+            type: "button",
+            sub_type: "quick_reply",
+            index,
+            parameters: [{ type: "payload", payload }],
+          })),
+        ],
+      },
+    },
+  };
+
+  try {
+    const resposta = await fetch(URL_TELNYX, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" },
+      body: JSON.stringify(corpo),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!resposta.ok) {
+      const texto = (await resposta.text().catch(() => "")).slice(0, 500);
+      console.error(`[whatsapp] ${template} recusado`, resposta.status, texto);
+      return { ok: false as const, erro: `Telnyx respondeu ${resposta.status}.`, template };
+    }
+    return { ok: true as const, template };
+  } catch (erro) {
+    console.error(`[whatsapp] falha no envio de ${template}`, erro);
+    return { ok: false as const, erro: "Sem resposta da Telnyx.", template };
+  }
+}

@@ -156,6 +156,16 @@ async function guardarMensagem(chave: string, autor: Autor, texto: string) {
 }
 
 /**
+ * Mensagem automatica (modelo) que o sistema mandou: fica na conversa para a
+ * atendente virtual saber o assunto quando a cliente responder. Nao pausa a IA.
+ */
+export async function guardarMensagemAutomatica(telefone: string, texto: string) {
+  const chave = chaveDaConversa(telefone);
+  if (chave.length < 10) return;
+  await guardarMensagem(chave, "EQUIPE", `[mensagem automática do Studio] ${texto}`).catch(() => undefined);
+}
+
+/**
  * A equipe mandou mensagem pelo aplicativo: guarda e deixa a IA quieta.
  * Qualquer mensagem do aplicativo conta (inclusive resposta rapida): por isso
  * a saudacao e a ausencia automaticas do aplicativo devem ficar desligadas.

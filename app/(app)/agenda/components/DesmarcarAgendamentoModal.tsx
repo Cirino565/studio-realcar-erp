@@ -105,6 +105,8 @@ function Conteudo({
   // Depois de marcar a falta: mensagem pronta para o WhatsApp (editavel).
   const [envio, setEnvio] = useState<{ texto: string; telefone: string | null } | null>(null);
   const [abriuWhatsapp, setAbriuWhatsapp] = useState(false);
+  // Falta de hoje: a mensagem ja saiu sozinha pelo WhatsApp.
+  const [enviadaSozinha, setEnviadaSozinha] = useState(false);
   const [copiado, setCopiado] = useState(false);
   const [sinal, setSinal] = useState<DecisaoSinal | null>(null);
   const [observacao, setObservacao] = useState("");
@@ -140,6 +142,11 @@ function Conteudo({
         sinal: temSinal ? sinalEscolhido : null,
         observacao,
       });
+      if (tipo === "FALTOU" && resultado.automatico) {
+        setSalvando(false);
+        setEnviadaSozinha(true);
+        return;
+      }
       if (tipo === "FALTOU" && resultado.mensagem) {
         setSalvando(false);
         setEnvio({ texto: resultado.mensagem, telefone: resultado.telefone });
@@ -165,6 +172,30 @@ function Conteudo({
       campo.remove();
     }
     setCopiado(true);
+  }
+
+  if (enviadaSozinha) {
+    return (
+      <div className="fixed inset-0 z-[130] flex items-end justify-center bg-slate-950/55 p-0 backdrop-blur-sm sm:items-center sm:p-4">
+        <div className="w-full max-w-lg rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl">
+          <p className="flex items-center gap-2 text-base font-bold text-slate-900">
+            <Check size={18} className="text-emerald-600" />
+            Falta registrada
+          </p>
+          <p className="mt-2 text-sm leading-relaxed text-slate-600">
+            A mensagem &quot;Sentimos sua falta hoje&quot; já foi enviada sozinha para {agendamento.clienteNome} pelo
+            WhatsApp, com os botões &quot;Quero remarcar&quot; e &quot;Agora não&quot;. Ela está na lista Para remarcar.
+          </p>
+          <button
+            type="button"
+            onClick={onConcluido}
+            className="mt-4 inline-flex h-11 w-full items-center justify-center rounded-xl bg-emerald-600 text-sm font-bold text-white hover:bg-emerald-700"
+          >
+            OK
+          </button>
+        </div>
+      </div>
+    );
   }
 
   if (envio) {
@@ -387,7 +418,7 @@ function Conteudo({
             className="inline-flex h-11 flex-[2] items-center justify-center gap-2 rounded-xl bg-amber-600 text-sm font-bold text-white hover:bg-amber-700 disabled:opacity-50"
           >
             {salvando ? <Loader2 size={16} className="animate-spin" /> : <CalendarX2 size={16} />}
-            {tipo === "FALTOU" ? "Marcar falta e ver a mensagem" : "Confirmar e liberar o horário"}
+            {tipo === "FALTOU" ? "Marcar falta" : "Confirmar e liberar o horário"}
           </button>
         </footer>
       </div>

@@ -7,6 +7,7 @@ import { enviarPreReservasPendentes } from "@/lib/pre-reserva-automatica";
 import { enviarLembretesRemarcar } from "@/lib/remarcar-automatico";
 import { enviarResumoDasConfirmacoes } from "@/lib/resumo-confirmacoes";
 import { enviarSaudadesPendentes } from "@/lib/saudade-automatica";
+import { enviarUltimasChamadasLead } from "@/lib/ultima-chamada-lead";
 import {
   modoAniversarioAutomatico,
   modoAvaliacao,
@@ -16,6 +17,7 @@ import {
   modoLembretePacote,
   modoPreReserva,
   modoSaudade,
+  modoUltimaChamadaLead,
 } from "@/lib/whatsapp-api";
 
 // Relogio do servidor: a cada 15 minutos ve se ha confirmacao, aniversario ou
@@ -41,6 +43,7 @@ export function iniciarAgendadorWhatsapp() {
     const saudadeLigada = modoSaudade() !== "desligado";
     const preReservaLigada = modoPreReserva() !== "desligado";
     const remarcarLigado = modoLembreteRemarcar() !== "desligado";
+    const ultimaChamadaLigada = modoUltimaChamadaLead() !== "desligado";
     if (
       rodando ||
       (!confirmacaoLigada &&
@@ -49,7 +52,8 @@ export function iniciarAgendadorWhatsapp() {
         !avaliacaoLigada &&
         !saudadeLigada &&
         !preReservaLigada &&
-        !remarcarLigado)
+        !remarcarLigado &&
+        !ultimaChamadaLigada)
     )
       return;
     rodando = true;
@@ -133,6 +137,17 @@ export function iniciarAgendadorWhatsapp() {
           }
         } catch (erro) {
           console.error("[whatsapp] erro na rodada de lembretes de remarcar", erro);
+        }
+      }
+      // Ultima chamada para o lead que foi para Perdido sem responder.
+      if (ultimaChamadaLigada) {
+        try {
+          const resultado = await enviarUltimasChamadasLead();
+          if (resultado.enviados > 0) {
+            console.log(`[whatsapp] últimas chamadas de lead: ${resultado.enviados} (${resultado.motivo})`);
+          }
+        } catch (erro) {
+          console.error("[whatsapp] erro na rodada de últimas chamadas", erro);
         }
       }
       // Por ultimo: o Saudade respeita a trava de 15 dias, entao quem recebeu
