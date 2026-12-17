@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import { salvarAtendenteVirtual, voltarAResponderTodas } from "@/actions/atendimento-ia.actions";
+import { guardarInstrucoes, lerInstrucoes, SECOES_IA, type InstrucoesIa } from "@/lib/instrucoes-ia";
 
 export type AtendenteVirtualView = {
   ativo: boolean;
@@ -24,7 +25,7 @@ export default function AtendenteVirtual({ dados }: { dados: AtendenteVirtualVie
   const router = useRouter();
   const [pendente, iniciar] = useTransition();
   const [ativo, setAtivo] = useState(dados.ativo);
-  const [instrucoes, setInstrucoes] = useState(dados.instrucoes);
+  const [instrucoes, setInstrucoes] = useState<InstrucoesIa>(() => lerInstrucoes(dados.instrucoes));
   const [horarios, setHorarios] = useState(dados.horarios);
   const [salvo, setSalvo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -52,7 +53,7 @@ export default function AtendenteVirtual({ dados }: { dados: AtendenteVirtualVie
     setSalvo(false);
     iniciar(async () => {
       try {
-        await salvarAtendenteVirtual({ ativo: novoAtivo, instrucoes, horarios });
+        await salvarAtendenteVirtual({ ativo: novoAtivo, instrucoes: guardarInstrucoes(instrucoes) ?? "", horarios });
         setAtivo(novoAtivo);
         setSalvo(true);
         router.refresh();
@@ -102,17 +103,42 @@ export default function AtendenteVirtual({ dados }: { dados: AtendenteVirtualVie
         naquela conversa. Ela não marca nem cobra: quando a cliente quer agendar, vocês recebem um aviso no celular.
       </p>
 
-      <label className="mt-4 block text-sm font-semibold text-white">
-        Instruções para ela (opcional)
-        <textarea
-          value={instrucoes}
-          onChange={(evento) => setInstrucoes(evento.target.value)}
-          rows={4}
-          maxLength={2000}
-          placeholder="Ex.: Em dezembro a limpeza de pele está com brinde de máscara. Depilação só para mulheres. Estacionamento na rua."
-          className="premium-input mt-2 min-h-[6rem] w-full py-2 font-normal"
-        />
-      </label>
+      <div className="mt-5 space-y-1">
+        <h3 className="text-sm font-semibold text-white">Informações do Studio para ela</h3>
+        <p className="text-xs text-slate-400">
+          Escreva do jeito que vocês falam. Preços vêm da tabela de serviços; o texto de cada procedimento fica em
+          Auxiliares → Serviços.
+        </p>
+      </div>
+      <div className="mt-3 grid gap-3 lg:grid-cols-2">
+        {SECOES_IA.map((secao) => (
+          <label
+            key={secao.campo}
+            className={`block rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3 text-sm font-semibold text-white ${
+              secao.linhas >= 3 ? "lg:col-span-2" : ""
+            }`}
+          >
+            {secao.titulo}
+            <span className="mt-0.5 block text-xs font-normal text-slate-400">{secao.ajuda}</span>
+            {secao.linhas === 1 ? (
+              <input
+                value={instrucoes[secao.campo]}
+                onChange={(evento) => setInstrucoes((atual) => ({ ...atual, [secao.campo]: evento.target.value }))}
+                maxLength={2000}
+                className="premium-input mt-2 w-full font-normal"
+              />
+            ) : (
+              <textarea
+                value={instrucoes[secao.campo]}
+                onChange={(evento) => setInstrucoes((atual) => ({ ...atual, [secao.campo]: evento.target.value }))}
+                rows={Math.max(secao.linhas, instrucoes[secao.campo].split("\n").length + 1)}
+                maxLength={2000}
+                className="premium-input mt-2 w-full py-2 font-normal leading-6"
+              />
+            )}
+          </label>
+        ))}
+      </div>
       <label className="mt-4 block text-sm font-semibold text-white">
         Horários que ela oferece
         <input

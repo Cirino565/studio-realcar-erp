@@ -192,13 +192,14 @@ export async function processarEventoWhatsapp(corpo: string) {
   return { acao };
 }
 
-// Assinaturas das ultimas mensagens (numero + texto), por 20 segundos. Fica na
-// memoria: leve, e os dois avisos chegam no mesmo segundo.
+// Assinaturas das ultimas mensagens (numero + texto), por 10 minutos (a Telnyx
+// as vezes manda o segundo aviso bem depois, numa nova tentativa). Fica na
+// memoria: leve.
 const globalDuplicadas = globalThis as unknown as { __whatsappRecentes?: Map<string, number> };
 function chegouPelosDoisCaminhos(lida: { eco: boolean; numero: string; texto: string }) {
   const recentes = (globalDuplicadas.__whatsappRecentes ??= new Map());
   const agora = Date.now();
-  for (const [chave, quando] of recentes) if (agora - quando > 20_000) recentes.delete(chave);
+  for (const [chave, quando] of recentes) if (agora - quando > 10 * 60_000) recentes.delete(chave);
   const assinatura = `${lida.eco ? "E" : "C"}|${finalTelefone(lida.numero)}|${lida.texto.trim().toLowerCase()}`;
   if (recentes.has(assinatura)) return true;
   recentes.set(assinatura, agora);

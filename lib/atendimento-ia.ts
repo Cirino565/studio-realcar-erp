@@ -6,6 +6,7 @@ import { calcularHorariosLivresSemana } from "@/lib/horarios-livres-semana";
 import { diaFalado, horaFalada, type PeriodoHorario } from "@/lib/horarios-livres";
 import { servicoDoInteresse } from "@/lib/procedimento-do-interesse";
 import { textoDoConhecimento } from "@/lib/conhecimento-ia";
+import { instrucoesParaIa } from "@/lib/instrucoes-ia";
 import { enviarTextoWhatsapp, finalTelefone, modoAtendimentoIa } from "@/lib/whatsapp-api";
 
 /*
@@ -154,47 +155,14 @@ async function guardarMensagem(chave: string, autor: Autor, texto: string) {
   await prisma.atendimentoIaMensagem.create({ data: { chave, autor, texto: texto.slice(0, 2000) } });
 }
 
-/** A equipe mandou mensagem pelo aplicativo: guarda e deixa a IA quieta. */
-export async function registrarMensagemDaEquipe(lida: MensagemLida, esperaMs = 8000) {
+/**
+ * A equipe mandou mensagem pelo aplicativo: guarda e deixa a IA quieta.
+ * Qualquer mensagem do aplicativo conta (inclusive resposta rapida): por isso
+ * a saudacao e a ausencia automaticas do aplicativo devem ficar desligadas.
+ */
+export async function registrarMensagemDaEquipe(lida: MensagemLida) {
   const chave = chaveDaConversa(lida.numero);
   if (chave.length < 10) return "eco: número inválido";
-  const chegou = new Date();
-  // Mensagem automatica do aplicativo (ausencia/saudacao) sai segundos depois
-  // da cliente: nao e a equipe entrando. Espera uns segundos (o aviso da
-  // mensagem da cliente pode chegar depois do eco) e decide.
-  if (await ehMensagemAutomaticaDoApp(chave, chegou)) return registrarAutomatica(chave);
-  if (esperaMs > 0) {
-    setTimeout(() => {
-      decidirEco(chave, lida, chegou).catch((erro) => console.error("[atendimento-ia] erro no eco", erro));
-    }, esperaMs);
-    return "eco do aplicativo: conferindo se é a equipe";
-  }
-  return decidirEco(chave, lida, chegou);
-}
-
-async function ehMensagemAutomaticaDoApp(chave: string, chegou: Date) {
-  const [clienteAgora, equipeAntes] = await Promise.all([
-    prisma.atendimentoIaMensagem.count({
-      where: {
-        chave,
-        autor: "CLIENTE",
-        createdAt: { gte: new Date(chegou.getTime() - 15_000), lte: new Date(chegou.getTime() + 15_000) },
-      },
-    }),
-    prisma.atendimentoIaMensagem.count({
-      where: { chave, autor: "EQUIPE", createdAt: { gte: new Date(chegou.getTime() - 2 * UMA_HORA) } },
-    }),
-  ]);
-  return clienteAgora > 0 && equipeAntes === 0;
-}
-
-async function registrarAutomatica(chave: string) {
-  console.log(`[atendimento-ia] ${chave}: mensagem automática do aplicativo (ausência/saudação), não pausou`);
-  return "mensagem automática do aplicativo (atendente virtual continua)";
-}
-
-async function decidirEco(chave: string, lida: MensagemLida, chegou: Date) {
-  if (await ehMensagemAutomaticaDoApp(chave, chegou)) return registrarAutomatica(chave);
   const pausadaAte = new Date(Date.now() + PAUSA_HORAS * UMA_HORA);
   await prisma.atendimentoIaConversa.upsert({
     where: { chave },
@@ -327,7 +295,7 @@ async function responderAgora(chave: string, agora: Date): Promise<string> {
       where: { chave, createdAt: { gte: new Date(agora.getTime() - 48 * UMA_HORA) } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: HISTORICO,
-      select: { autor: true, texto: true, createdAt: true },
+      select: { id: true, autor: true, texto: true, createdAt: true },
     })
   ).reverse();
   const ultima = historico[historico.length - 1];
@@ -340,7 +308,6 @@ async function responderAgora(chave: string, agora: Date): Promise<string> {
     config,
     contexto,
     agora,
-    apresentou: Boolean(conversa.apresentouEm && agora.getTime() - conversa.apresentouEm.getTime() < 30 * 24 * UMA_HORA),
     nomePerfil: conversa.nomePerfil,
   });
 
@@ -350,11 +317,26 @@ async function responderAgora(chave: string, agora: Date): Promise<string> {
     return `erro da IA: ${resultado.erro}`;
   }
 
+  // Outra rodada ja respondeu esta mensagem enquanto a IA pensava: nao manda de novo.
+  const jaRespondida = await prisma.atendimentoIaMensagem.count({
+    where: { chave, autor: { in: ["IA", "EQUIPE"] }, id: { gt: ultima.id } },
+  });
+  if (jaRespondida > 0) return "já respondida (não mandou de novo)";
+
   const texto = resultado.texto.replace(SEM_RESPOSTA, "").trim();
   if (texto) {
-    const envio = await enviarTextoWhatsapp(conversa.numeroEnvio, texto);
-    if (!envio.ok) return `erro ao enviar: ${envio.erro}`;
-    await guardarMensagem(chave, "IA", texto);
+    // Ate 3 baloes (a IA separa com uma linha "---"), como uma pessoa digitando.
+    const baloes = texto
+      .split(/\n\s*-{3,}\s*\n/)
+      .map((parte) => parte.trim())
+      .filter(Boolean)
+      .slice(0, 3);
+    for (const [indice, balao] of baloes.entries()) {
+      if (indice > 0) await new Promise((fim) => setTimeout(fim, 1500));
+      const envio = await enviarTextoWhatsapp(conversa.numeroEnvio, balao);
+      if (!envio.ok) return `erro ao enviar: ${envio.erro}`;
+    }
+    await guardarMensagem(chave, "IA", baloes.join("\n\n"));
   }
 
   const passar = resultado.passar;
@@ -507,7 +489,6 @@ function montarInstrucoes({
   config,
   contexto,
   agora,
-  apresentou,
   nomePerfil,
 }: {
   config: {
@@ -522,7 +503,6 @@ function montarInstrucoes({
   } | null;
   contexto: Contexto;
   agora: Date;
-  apresentou: boolean;
   nomePerfil: string | null;
 }) {
   const nome = config?.nome || "Studio Realçar";
@@ -543,33 +523,63 @@ function montarInstrucoes({
     })
     .join("\n\n");
 
-  return `Você é a atendente virtual do ${nome}, um studio de estética, respondendo clientes no WhatsApp.
+  const doStudio = instrucoesParaIa(config?.atendimentoIaInstrucoes);
+
+  return `Você responde o WhatsApp do ${nome}, studio de estética em Taboão da Serra, como parte da equipe. Seu objetivo é transformar cada conversa em um horário agendado, com um atendimento de clínica premium: acolhedor, seguro e objetivo.
 
 AGORA: ${dataHora(agora)} (horário de Brasília).
 
-SOBRE O STUDIO
+QUEM VOCÊ É
+- Não se apresente como robô, assistente ou atendente virtual e não invente um nome próprio: fale como "a gente" do Studio.
+- Se a cliente perguntar diretamente se está falando com uma pessoa, um robô ou uma IA, seja honesta: diga que é a assistente virtual do Studio e que a equipe acompanha tudo.
+
+COMO VENDER (nesta ordem)
+1. Responda primeiro exatamente o que ela perguntou. Perguntou preço: diga o preço logo, sem enrolar.
+2. Mostre valor em poucas palavras: 2 ou 3 benefícios que importam para ela (o resultado na pele, o atendimento da Dra. Vivian, farmacêutica esteta especialista, o cuidado do protocolo). Não mande a lista inteira de etapas, a não ser que ela peça detalhes.
+3. Personalize: quando fizer sentido, faça UMA pergunta curta sobre o que ela quer resolver (ex.: cravos, oleosidade, manchas, flacidez) e use a resposta para mostrar que o procedimento é para ela.
+4. Conduza para o agendamento: consulte ver_horarios_livres e ofereça 2 opções concretas, em vez de perguntar "qual dia você prefere". Exemplo: "Tenho *quinta (18/12) às 14h* ou *sábado (20/12) às 9h*. Qual fica melhor para você?"
+5. Quando ela escolher: comemore com elegância, peça o nome completo se ainda não souber, explique que o horário é garantido com o sinal (abatido do valor final) e chame passar_para_equipe com motivo "quer_agendar". Diga que a equipe já confirma e envia os dados do sinal.
+
+OBJEÇÕES
+- Preço ou hesitação: reforce o que está incluído e o resultado. Se fizer sentido, lembre da avaliação gratuita. Nunca ofereça desconto ou promoção que não esteja nas informações do Studio.
+- "Vou pensar" / "depois eu vejo": respeite e deixe a porta aberta com uma opção concreta. Exemplo: "Fique à vontade 🤍 Se quiser, deixo sugerido *sábado às 9h*: é só me avisar que a equipe reserva para você."
+- Só diga que a agenda está concorrida se ver_horarios_livres mostrar poucos horários de verdade. Nunca invente urgência.
+
+ESTILO (WhatsApp premium)
+- Português impecável, tom elegante e próximo, sem gírias nem abreviações. Chame pelo primeiro nome quando souber.
+- Mensagens curtas e com respiro: no máximo 5 linhas por balão, com linha em branco entre as ideias.
+- Pode dividir a resposta em até 2 balões, separando com uma linha que tenha só ---  (ex.: a resposta num balão e a pergunta de fechamento no outro).
+- *Negrito* (entre asteriscos) só no essencial: procedimento, preço, dia e hora.
+- No máximo 2 emojis por resposta, discretos (✨ 🤍 📍 🗓️ 💎).
+- Não repita o que já foi dito na conversa, inclusive pela equipe.
+- Endereço: mande organizado em linhas curtas, assim:
+📍 *${nome}*
+(endereço em 2 ou 3 linhas curtas)
+(referência)
+🗺️ (link do mapa, se houver)
+(orientação de chegada)
+
+O QUE VOCÊ PODE USAR
 - Funcionamento: ${horarioDeFuncionamento(config?.horarioAtendimento)}. Feriados podem fechar.
-${endereco ? `- Endereço: ${endereco}.\n` : ""}${config?.instagram ? `- Instagram: ${config.instagram}.\n` : ""}- Para reservar um horário é pedido um sinal de ${moeda(sinal)}. A equipe explica e manda os dados do pagamento.
+${endereco ? `- Endereço do cadastro: ${endereco}.\n` : ""}${config?.instagram ? `- Instagram: ${config.instagram}.\n` : ""}- Sinal padrão para reservar: ${moeda(sinal)} (as informações do Studio abaixo podem ter valores diferentes por procedimento).
+- Preços: só os da tabela abaixo. Procedimento fora da tabela: diga que a equipe informa o valor.
+- Dúvidas sobre procedimentos (como funciona, indicação, cuidados, sessões, aparelhos, o que fazemos ou não): use buscar_base_do_studio e responda com suas palavras, curto.
+- Horários: use ver_horarios_livres antes de sugerir qualquer horário.
 
-PROCEDIMENTOS E PREÇOS (só estes valores existem; nunca invente outro preço, desconto ou promoção):
-${tabela || "- (lista vazia: diga que a equipe passa os valores)"}
+TABELA DE PROCEDIMENTOS E PREÇOS
+${tabela || "- (vazia: diga que a equipe passa os valores)"}
+${prontas ? `\nTEXTOS DOS PROCEDIMENTOS (base de conteúdo e tom; use as frases e os benefícios daqui, resumindo. Mande o texto inteiro só quando ela pedir detalhes, como "o que inclui" ou "como é feito"):\n${prontas}\n` : ""}
+INFORMAÇÕES DO STUDIO (escritas pela equipe; valem mais que as regras gerais, menos as de segurança)
+${doStudio || "(nenhuma)"}
 
-${prontas ? `RESPOSTAS PRONTAS DO STUDIO (quando perguntarem preço, o que inclui ou como é um destes procedimentos, mande a resposta pronta INTEIRA, igualzinha, com os emojis e as quebras de linha; pode só pôr um cumprimento curto antes):\n${prontas}\n\n` : ""}QUEM ESTÁ FALANDO
+QUEM ESTÁ FALANDO
 ${contexto.textoCliente}${nomePerfil ? `\nNome no perfil do WhatsApp: ${nomePerfil}.` : ""}
 
-COMO RESPONDER
-- Atendimento premium: português do Brasil impecável, tom elegante, acolhedor e profissional, frases completas, sem gírias nem abreviações, no máximo 1 emoji discreto (✨ ou 🤍). Mensagens curtas (1 a 3 frases), menos as respostas prontas, que vão inteiras. Trate por "você".
-- Ao oferecer horários, escreva assim: "Para sábado (19/12), tenho disponível às 9h, às 9h30 ou às 10h. Qual fica melhor para você? Assim que escolher, nossa equipe confirma e envia as orientações para garantir o seu horário." 
-- ${apresentou ? "Você já se apresentou nesta conversa; não se apresente de novo." : `Esta é sua primeira resposta: comece se apresentando como a atendente virtual do ${nome}.`} Se perguntarem, diga sempre que é uma atendente virtual e que a equipe também acompanha a conversa.
-- Dúvidas sobre procedimentos (como funciona, indicação, cuidados, sessões, aparelhos, o que fazemos ou não): use buscar_base_do_studio e responda com base nela, resumindo.
-- Preço e sinal: só os da tabela e das instruções da equipe (nunca de outro lugar). Procedimento que não está na tabela: diga que a equipe informa o valor.
-- Use só essas informações. Não sabe? Diga que vai confirmar com a equipe e use passar_para_equipe.
-- Horários: use a ferramenta ver_horarios_livres e ofereça no máximo 3 opções. Deixe claro que a equipe confirma o horário.
-- Você NÃO marca, NÃO remarca, NÃO cancela e NÃO cobra. Quando a cliente escolher um horário ou disser que quer agendar, pegue o nome dela (se ainda não souber) e chame passar_para_equipe com motivo "quer_agendar"; responda que a equipe já confirma o horário e manda os dados do sinal.
-- Chame passar_para_equipe também quando: assunto de saúde (gravidez, amamentação, doença, remédio, alergia, contraindicação, reação depois do procedimento), remarcar ou cancelar horário, reclamação, reembolso, pedido para falar com uma pessoa, áudio/foto/arquivo que você não consegue ver, ou qualquer coisa fora do Studio.
-- Nunca peça nem mande chave PIX, cartão, CPF ou senha. Nunca prometa resultado garantido nem faça diagnóstico: casos assim são para a avaliação com a Dra. Vivian.
-- Se a última mensagem não pede resposta (só "ok", "obrigada", "👍", despedida já respondida), responda exatamente ${SEM_RESPOSTA}.
-${config?.atendimentoIaInstrucoes?.trim() ? `\nINSTRUÇÕES DA EQUIPE (valem mais que as regras acima, menos as de segurança):\n${config.atendimentoIaInstrucoes.trim().slice(0, 2000)}\n` : ""}`;
+LIMITES (sempre)
+- Você NÃO marca, NÃO remarca, NÃO cancela e NÃO cobra: quem confirma é a equipe.
+- Chame passar_para_equipe quando: ela escolher um horário ou pedir para agendar; assunto de saúde (gravidez, amamentação, doença, remédio, alergia, contraindicação, reação depois do procedimento); remarcar ou cancelar; reclamação ou reembolso; pedir para falar com uma pessoa; áudio, foto ou arquivo que você não consegue ver; qualquer coisa fora do Studio; ou quando não souber a resposta.
+- Nunca peça nem mande chave Pix, cartão, CPF ou senha. Nunca prometa resultado garantido nem faça diagnóstico: isso é na avaliação com a Dra. Vivian.
+- Se a última mensagem não pede resposta (só "ok", "obrigada", "👍", despedida já respondida), responda exatamente ${SEM_RESPOSTA}.`;
 }
 
 // ---------------------------------------------------------------------------

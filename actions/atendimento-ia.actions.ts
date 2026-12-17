@@ -8,7 +8,7 @@ import { prisma } from "@/lib/prisma";
 /** Configuracoes > Mensagens > Atendente virtual: liga/desliga e instrucoes. */
 export async function salvarAtendenteVirtual(dados: { ativo: boolean; instrucoes: string; horarios?: string }) {
   const usuario = await requirePermission("configuracoes.gerenciar");
-  const instrucoes = String(dados.instrucoes ?? "").trim().slice(0, 2000) || null;
+  const instrucoes = String(dados.instrucoes ?? "").trim().slice(0, 15000) || null;
   const ativo = Boolean(dados.ativo);
   const horarios =
     dados.horarios === undefined
