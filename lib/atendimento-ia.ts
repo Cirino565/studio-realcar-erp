@@ -3,7 +3,7 @@ import { enviarPush } from "@/lib/push";
 import { chaveTelefone } from "@/lib/telefone-chave";
 import { acharPorTelefone } from "@/lib/lead-anuncio-whatsapp";
 import { calcularHorariosLivresSemana } from "@/lib/horarios-livres-semana";
-import { diaFalado, horaFalada, type PeriodoHorario } from "@/lib/horarios-livres";
+import { diaParaCliente, horaFalada, juntarComOu, type PeriodoHorario } from "@/lib/horarios-livres";
 import { servicoDoInteresse } from "@/lib/procedimento-do-interesse";
 import { textoDoConhecimento } from "@/lib/conhecimento-ia";
 import { instrucoesParaIa, lerInstrucoes } from "@/lib/instrucoes-ia";
@@ -369,6 +369,19 @@ async function responderAgora(chave: string, agora: Date): Promise<string> {
   }
 
   const passar = resultado.passar;
+  // Agendamento: o sistema manda a mensagem do sinal e da politica inteira,
+  // igualzinha (a IA nao reescreve: nada cortado nem mudado).
+  if (passar?.motivo === "quer_agendar") {
+    const politica = lerInstrucoes(config?.atendimentoIaInstrucoes).mensagemSinal.trim();
+    if (politica) {
+      const valor = moeda(passar.valor_sinal ?? config?.sinalPadrao ?? 30);
+      const textoPolitica = politica.replace(/\{sinal\}/gi, valor);
+      await new Promise((fim) => setTimeout(fim, texto ? 1500 : 0));
+      const envio = await enviarTextoWhatsapp(conversa.numeroEnvio, textoPolitica);
+      if (envio.ok) await guardarMensagem(chave, "IA", textoPolitica);
+      else console.error(`[atendimento-ia] ${chave}: política do sinal não saiu (${envio.erro})`);
+    }
+  }
   await prisma.atendimentoIaConversa.update({
     where: { chave },
     data: {
@@ -572,15 +585,28 @@ Venda como uma ótima atendente de clínica: escuta, se interessa pela cliente e
 1. Responda primeiro exatamente o que ela perguntou. Perguntou preço: diga o preço logo, sem enrolar.
 2. Crie conexão: no começo da conversa, faça UMA pergunta curta e genuína sobre ela (o que quer melhorar na pele, se já fez o procedimento antes, se tem alguma ocasião especial) e comente a resposta dela com interesse antes de seguir.
 3. Mostre valor ligado ao que ela contou: 1 ou 2 benefícios que resolvem o caso dela (o resultado na pele, o cuidado da Dra. Vivian, farmacêutica esteta especialista). Nada de lista inteira, a não ser que ela peça detalhes.
-4. Horários, na hora certa: ofereça horários UMA vez, quando ela mostrar interesse (perguntar de agenda, dizer que quer fazer, ou depois de entender o caso dela). Aí consulte ver_horarios_livres e dê 2 opções concretas, por exemplo: "Tenho *quinta (18/12) às 14h* ou *sábado (20/12) às 9h*. Qual fica melhor para você?" Se ela não escolher, NÃO repita a lista de horários nas próximas mensagens: responda o que ela disse e, no máximo, pergunte de forma leve se quer que você veja outro dia.
-5. Nunca diga que você reservou, marcou ou confirmou ("vou reservar", "está reservado", "confirmado"): quem confirma é a equipe. Quando ela escolher o horário: peça o nome completo, se ainda não souber. Com o nome, responda em 2 balões e chame passar_para_equipe com motivo "quer_agendar":
-   - 1º balão: agradeça pelo nome, repita procedimento, dia e hora em negrito e diga que em instantes a equipe envia o Pix do sinal para garantir o horário.
-   - 2º balão: ${mensagemSinal ? "a MENSAGEM DO SINAL abaixo, inteira e igualzinha (só troque {sinal} pelo valor certo do sinal desse procedimento)." : "explique em poucas linhas o sinal (valor certo do procedimento, abatido do valor final) e a política de cancelamento das informações do Studio."}
+4. Horários, na hora certa: ofereça horários UMA vez, quando ela mostrar interesse (perguntar de agenda, dizer que quer fazer, ou depois de entender o caso dela). Aí consulte ver_horarios_livres e mande neste formato, uma linha por dia, no máximo 3 dias, copiando as linhas que a ferramenta devolver:
+   Para *(procedimento)*, tenho estes horários disponíveis:
+
+   📅 *Hoje, 17/12* – 16h
+   📅 *Amanhã, 18/12* – 16h
+   📅 *Segunda-feira, 21/12* – 9h30
+
+   Qual fica melhor para você? Assim que escolher, a equipe já confirma. ✨
+   Se ela pediu um dia só, mostre só esse dia. Se ela não escolher, NÃO repita a lista de horários nas próximas mensagens: responda o que ela disse e, no máximo, pergunte de forma leve se quer que você veja outro dia.
+5. Nunca diga que você reservou, marcou ou confirmou ("vou reservar", "está reservado", "confirmado"): quem confirma é a equipe. Quando ela escolher o horário: peça o nome completo, se ainda não souber. Com o nome, chame passar_para_equipe com motivo "quer_agendar" (informe valor_sinal com o sinal certo desse procedimento) e responda em UM balão curto: agradeça pelo nome, repita procedimento, dia e hora em negrito e diga que em instantes a equipe envia o Pix do sinal para garantir o horário. ${mensagemSinal ? "NÃO escreva a política do sinal: o sistema manda a MENSAGEM DO SINAL sozinho, logo depois do seu balão." : "Explique em poucas linhas o sinal (abatido do valor final) e a política de cancelamento das informações do Studio."}
 - Nunca termine todas as mensagens do mesmo jeito. Varie: às vezes uma pergunta sobre ela, às vezes um comentário, às vezes o convite para agendar.
+
+ANÚNCIOS E SITE DO STUDIO
+- Mensagem com "Código de atendimento: SR-..." vem do site/anúncio do Google; mensagem pronta como "Olá! Tenho interesse..." pode vir do anúncio do Instagram. Não comente o código.
+- O site e os anúncios chamam os preços da tabela de "condição especial". Se a cliente citar uma condição ou um valor IGUAL ao da tabela, confirme com entusiasmo ("Isso mesmo! A condição especial da limpeza é *R$ 148,00*…"). Nunca diga que não existe condição especial, nunca desminta o anúncio.
+- Se ela citar um valor MENOR que o da tabela, não diga "não temos": informe com gentileza o valor de hoje e diga que a equipe confirma qualquer condição que ela tenha visto.
+- Se ela já disse que quer agendar, não precisa vender de novo: confirme o valor numa frase e já ofereça os horários.
 
 OBJEÇÕES
 - Preço ou hesitação: reforce o que está incluído e o resultado. Se fizer sentido, lembre da avaliação gratuita. Nunca ofereça desconto ou promoção que não esteja nas informações do Studio.
 - "Vou pensar" / "depois eu vejo": respeite e deixe a porta aberta com uma opção concreta. Exemplo: "Fique à vontade 🤍 Se quiser, deixo sugerido *sábado às 9h*: é só me avisar que a equipe reserva para você."
+- Nunca use frases negativas sobre o Studio ("não temos", "não há promoção", "infelizmente") quando der para dizer o mesmo de forma positiva.
 - Só diga que a agenda está concorrida se ver_horarios_livres mostrar poucos horários de verdade. Nunca invente urgência.
 
 ESTILO (WhatsApp premium)
@@ -605,14 +631,14 @@ ${endereco ? `- Endereço do cadastro: ${endereco}.\n` : ""}${config?.instagram 
 - Dúvidas sobre procedimentos (como funciona, indicação, cuidados, sessões, aparelhos, o que fazemos ou não): use buscar_base_do_studio e responda com suas palavras, curto.
 - Horários: use ver_horarios_livres antes de sugerir qualquer horário.
 
-${mensagemSinal ? `MENSAGEM DO SINAL (mande inteira no passo 5; pode passar de 5 linhas):\n${mensagemSinal}\n\n` : ""}TABELA DE PROCEDIMENTOS E PREÇOS
+${mensagemSinal ? `MENSAGEM DO SINAL (o sistema manda sozinho ao agendar; use só para responder dúvidas sobre sinal e política):\n${mensagemSinal}\n\n` : ""}TABELA DE PROCEDIMENTOS E PREÇOS
 ${tabela || "- (vazia: diga que a equipe passa os valores)"}
 ${prontas ? `\nTEXTOS DOS PROCEDIMENTOS (base de conteúdo e tom; use as frases e os benefícios daqui, resumindo. Mande o texto inteiro só quando ela pedir detalhes, como "o que inclui" ou "como é feito"):\n${prontas}\n` : ""}
 INFORMAÇÕES DO STUDIO (escritas pela equipe; valem mais que as regras gerais, menos as de segurança)
 ${doStudio || "(nenhuma)"}
 
 QUEM ESTÁ FALANDO
-${contexto.textoCliente}${nomePerfil ? `\nNome no perfil do WhatsApp: ${nomePerfil}.` : ""}
+${contexto.textoCliente}${nomePerfil ? `\nNome no perfil do WhatsApp: ${nomePerfil}. Se parecer nome de pessoa, chame pelo primeiro nome desde a primeira resposta; se for apelido, emoji ou nome de loja, não use.` : ""}
 
 LIMITES (sempre)
 - Você NÃO marca, NÃO remarca, NÃO cancela e NÃO cobra: quem confirma é a equipe.
@@ -630,6 +656,7 @@ type PassarParaEquipe = {
   nome?: string;
   interesse?: string;
   horario_escolhido?: string;
+  valor_sinal?: number;
 };
 
 const FERRAMENTAS = [
@@ -671,6 +698,10 @@ const FERRAMENTAS = [
         nome: { type: "string", description: "Nome da cliente, se ela disse." },
         interesse: { type: "string", description: "Procedimento de interesse (como na tabela)." },
         horario_escolhido: { type: "string", description: "Dia e hora que ela escolheu, se escolheu." },
+        valor_sinal: {
+          type: "number",
+          description: "Valor do sinal (em reais) para o procedimento escolhido, quando for agendamento.",
+        },
       },
       required: ["motivo", "resumo"],
     },
@@ -751,6 +782,11 @@ async function profissionaisDoProcedimento(procedimento: string | null, agora: D
   return melhor?.profissionalId ? [{ id: melhor.profissionalId }] : [ativas[0]];
 }
 
+function minutos(hora: string) {
+  const [h, m] = hora.split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
 async function horariosLivresTexto(
   entrada: Record<string, unknown>,
   procedimentos: Procedimento[],
@@ -764,6 +800,7 @@ async function horariosLivresTexto(
   if (profissionais.length === 0) return "Agenda sem profissional ativa: diga que a equipe passa os horários.";
 
   const porDia = new Map<string, Set<string>>();
+  const ocupadosPorDia = new Map<string, { inicio: number; fim: number }[]>();
   const resultados = await Promise.all(
     profissionais.map((item) => calcularHorariosLivresSemana({ profissionalId: item.id, duracao, inicio, periodo })),
   );
@@ -773,6 +810,11 @@ async function horariosLivresTexto(
       // Primeiro os "colados" (agenda sem buraco), depois o resto.
       for (const hora of [...(dia.colados ?? []), ...dia.horarios]) lista.add(hora);
       porDia.set(dia.data, lista);
+      const ocupados = ocupadosPorDia.get(dia.data) ?? [];
+      for (const item of dia.ocupados ?? []) {
+        if (item.tipo === "agendamento") ocupados.push({ inicio: minutos(item.inicio), fim: minutos(item.fim) });
+      }
+      ocupadosPorDia.set(dia.data, ocupados);
     }
   }
   const hoje = hojeSP(agora);
@@ -781,17 +823,31 @@ async function horariosLivresTexto(
   const config = await prisma.configuracaoClinica.findFirst({ select: { atendimentoIaHorarios: true } }).catch(() => null);
   const padroes = lerHorariosPadrao(config?.atendimentoIaHorarios);
   const dias = [...porDia.entries()].sort(([a], [b]) => a.localeCompare(b));
+  // Agenda sem buraco: no dia, primeiro os horarios mais perto de um
+  // atendimento ja marcado (atendimento as 9h -> oferece 11h antes de 16h).
+  const pertoDeAtendimento = (data: string, horas: string[]) => {
+    const ocupados = ocupadosPorDia.get(data) ?? [];
+    if (ocupados.length === 0) return horas;
+    const distancia = (hora: string) => {
+      const inicioH = minutos(hora);
+      const fimH = inicioH + duracao;
+      return Math.min(...ocupados.map((item) => Math.min(Math.abs(inicioH - item.fim), Math.abs(item.inicio - fimH))));
+    };
+    return [...horas].sort((a, b) => distancia(a) - distancia(b) || a.localeCompare(b));
+  };
   const comPadrao = dias
-    .map(([data, horas]) => [data, padroes.filter((hora) => horas.has(hora))] as const)
+    .map(([data, horas]) => [data, pertoDeAtendimento(data, padroes.filter((hora) => horas.has(hora))).slice(0, 2).sort()] as const)
     .filter(([, horas]) => horas.length > 0);
   // Nenhum horario padrao livre: oferece os encaixes que colam em outro atendimento.
   const escolhidos =
     padroes.length > 0 && comPadrao.length > 0
       ? comPadrao
-      : dias.map(([data, horas]) => [data, [...horas].slice(0, 4).sort()] as const).filter(([, horas]) => horas.length > 0);
+      : dias
+          .map(([data, horas]) => [data, pertoDeAtendimento(data, [...horas]).slice(0, 2).sort()] as const)
+          .filter(([, horas]) => horas.length > 0);
   const linhas = escolhidos
     .slice(0, 4)
-    .map(([data, horas]) => `${diaFalado(data, hoje)}: ${horas.map(horaFalada).join(", ")}`);
+    .map(([data, horas]) => `📅 *${diaParaCliente(data, hoje)}* – ${juntarComOu(horas.slice(0, 3).map(horaFalada))}`);
   if (linhas.length === 0) return "Sem horários livres nos próximos dias para isso. Diga que a equipe vai ver um encaixe e passe para a equipe.";
   return `Horários livres para ${servico?.nome ?? "o procedimento"} (${duracao} min):\n${linhas.join("\n")}`;
 }
@@ -818,7 +874,7 @@ async function conversarComIa(
           "anthropic-version": "2023-06-01",
           "content-type": "application/json",
         },
-        body: JSON.stringify({ model: modelo, max_tokens: 600, system: sistema, tools: FERRAMENTAS, messages: mensagens }),
+        body: JSON.stringify({ model: modelo, max_tokens: 1200, system: sistema, tools: FERRAMENTAS, messages: mensagens }),
         signal: AbortSignal.timeout(30000),
       });
       dados = (await resposta.json()) as typeof dados;
@@ -855,6 +911,10 @@ async function conversarComIa(
           nome: txt(entrada.nome).slice(0, 80) || undefined,
           interesse: txt(entrada.interesse).slice(0, 80) || undefined,
           horario_escolhido: txt(entrada.horario_escolhido).slice(0, 80) || undefined,
+          valor_sinal:
+            typeof entrada.valor_sinal === "number" && entrada.valor_sinal > 0 && entrada.valor_sinal < 1000
+              ? entrada.valor_sinal
+              : undefined,
         };
         resultados.push({
           type: "tool_result",

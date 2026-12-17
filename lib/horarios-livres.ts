@@ -193,7 +193,7 @@ export function ordenarEscolhidos(lista: HorarioEscolhido[]) {
   );
 }
 
-function juntarComOu(partes: string[]) {
+export function juntarComOu(partes: string[]) {
   if (partes.length <= 1) return partes.join("");
   return `${partes.slice(0, -1).join(", ")} ou ${partes[partes.length - 1]}`;
 }
@@ -209,7 +209,7 @@ const DIAS_SEMANA_COMPLETO = [
 ];
 
 /** "Hoje, 16/11", "Amanhã, 17/11" ou "Quarta-feira, 18/11". */
-function diaParaCliente(dataISO: string, hojeISO: string) {
+export function diaParaCliente(dataISO: string, hojeISO: string) {
   const dm = `${dataISO.slice(8, 10)}/${dataISO.slice(5, 7)}`;
   if (dataISO === hojeISO) return `Hoje, ${dm}`;
   if (dataISO === somarDiasISO(hojeISO, 1)) return `Amanhã, ${dm}`;

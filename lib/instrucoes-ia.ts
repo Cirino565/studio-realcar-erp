@@ -124,6 +124,10 @@ export function instrucoesParaIa(texto?: string | null): string {
     const titulo = secao.titulo.replace(/^\S+\s/, "");
     partes.push(`${titulo}:\n${valor}`);
   }
-  if (!dados.promocoes.trim()) partes.push("Promoções do momento:\nNenhuma. Não ofereça desconto nem promoção.");
+  if (!dados.promocoes.trim()) {
+    partes.push(
+      "Promoções do momento:\nNenhuma além dos preços da tabela (que o site e os anúncios chamam de condição especial). Não ofereça outro desconto.",
+    );
+  }
   return partes.join("\n\n");
 }
