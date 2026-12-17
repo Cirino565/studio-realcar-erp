@@ -155,6 +155,88 @@ export default async function AgendaPage({ searchParams }: AgendaPageProps) {
     "agendamentoId",
   );
 
+  // Tudo em paralelo (uma ida so ao banco em vez de tres seguidas).
+  const avisosPromessa = Promise.all([
+    listarRemarcacoesPendentes(),
+    listarPreReservasParaConfirmar(),
+    // Presente de aniversario ainda nao entregue (aviso nos detalhes).
+    listarPresentesPendentes(),
+  ]);
+  const agendaPromessa = Promise.all([
+    prisma.agendamento.findMany({
+      where: {
+        data: {
+          gte: inicioBusca,
+          lt: fimBusca,
+        },
+      },
+      include: {
+        cliente: {
+          select: {
+            id: true,
+            nome: true,
+            telefone: true,
+            whatsapp: true,
+            cpf: true,
+            nascimento: true,
+            cep: true,
+            logradouro: true,
+            numero: true,
+            complemento: true,
+            bairro: true,
+            cidade: true,
+            estado: true,
+            enderecoOriginal: true,
+            responsavelNome: true,
+            responsavelTelefone: true,
+            responsavelParentesco: true,
+            contatoConfiancaNome: true,
+            contatoConfiancaTelefone: true,
+            contatoConfiancaVinculo: true,
+            contatoConfiancaAutorizado: true,
+            observacoes: true,
+            origem: true,
+          },
+        },
+        profissional: {
+          select: {
+            id: true,
+            nome: true,
+            area: true,
+            cor: true,
+            status: true,
+          },
+        },
+      },
+      orderBy: { data: "asc" },
+    }),
+    prisma.bloqueioAgenda.findMany({
+      where: {
+        data: {
+          gte: inicioBusca,
+          lt: fimBusca,
+        },
+        status: "Ativo",
+      },
+      include: {
+        profissional: {
+          select: {
+            id: true,
+            nome: true,
+            area: true,
+            cor: true,
+            status: true,
+          },
+        },
+      },
+      orderBy: { data: "asc" },
+    }),
+  ]);
+
+  // Se a primeira parte der erro, estas nao viram erro solto no servidor.
+  avisosPromessa.catch(() => undefined);
+  agendaPromessa.catch(() => undefined);
+
   const [
     clientes,
     profissionais,
@@ -307,83 +389,9 @@ export default async function AgendaPage({ searchParams }: AgendaPageProps) {
 
   // Clientes que desmarcaram e ainda nao tem nova data, e pre-reservas dos
   // proximos 7 dias ainda sem confirmacao.
-  const [remarcacoesPendentes, preReservas, presentesAniversario] = await Promise.all([
-    listarRemarcacoesPendentes(),
-    listarPreReservasParaConfirmar(),
-    // Presente de aniversario ainda nao entregue (aviso nos detalhes).
-    listarPresentesPendentes(),
-  ]);
+  const [remarcacoesPendentes, preReservas, presentesAniversario] = await avisosPromessa;
 
-  const [agendamentos, bloqueios] = await Promise.all([
-    prisma.agendamento.findMany({
-      where: {
-        data: {
-          gte: inicioBusca,
-          lt: fimBusca,
-        },
-      },
-      include: {
-        cliente: {
-          select: {
-            id: true,
-            nome: true,
-            telefone: true,
-            whatsapp: true,
-            cpf: true,
-            nascimento: true,
-            cep: true,
-            logradouro: true,
-            numero: true,
-            complemento: true,
-            bairro: true,
-            cidade: true,
-            estado: true,
-            enderecoOriginal: true,
-            responsavelNome: true,
-            responsavelTelefone: true,
-            responsavelParentesco: true,
-            contatoConfiancaNome: true,
-            contatoConfiancaTelefone: true,
-            contatoConfiancaVinculo: true,
-            contatoConfiancaAutorizado: true,
-            observacoes: true,
-            origem: true,
-          },
-        },
-        profissional: {
-          select: {
-            id: true,
-            nome: true,
-            area: true,
-            cor: true,
-            status: true,
-          },
-        },
-      },
-      orderBy: { data: "asc" },
-    }),
-    prisma.bloqueioAgenda.findMany({
-      where: {
-        data: {
-          gte: inicioBusca,
-          lt: fimBusca,
-        },
-        status: "Ativo",
-      },
-      include: {
-        profissional: {
-          select: {
-            id: true,
-            nome: true,
-            area: true,
-            cor: true,
-            status: true,
-          },
-        },
-      },
-      orderBy: { data: "asc" },
-    }),
-  ]);
+  const [agendamentos, bloqueios] = await agendaPromessa;
 
   // Etiqueta "1a vez" para quem nunca foi atendida antes.
   const primeiraVez = await marcarPrimeiraVez(agendamentos);

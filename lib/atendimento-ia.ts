@@ -151,6 +151,9 @@ function chaveDaConversa(numero: string) {
   return chaveTelefone(numero);
 }
 
+/** Eco que chega ate X segundos da mensagem da cliente = resposta automatica. */
+const SEGUNDOS_AUTOMATICA = 8;
+
 async function guardarMensagem(chave: string, autor: Autor, texto: string) {
   await prisma.atendimentoIaMensagem.create({ data: { chave, autor, texto: texto.slice(0, 2000) } });
 }
@@ -173,6 +176,19 @@ export async function guardarMensagemAutomatica(telefone: string, texto: string)
 export async function registrarMensagemDaEquipe(lida: MensagemLida) {
   const chave = chaveDaConversa(lida.numero);
   if (chave.length < 10) return "eco: número inválido";
+  // Resposta automatica (a do anuncio do Instagram/Facebook, saudacao do
+  // aplicativo): chega no mesmo instante da mensagem da cliente. Ninguem da
+  // equipe responde em segundos: guarda o texto (a IA sabe o que foi dito)
+  // e NAO deixa a atendente quieta.
+  const clienteAgora = await prisma.atendimentoIaMensagem.findFirst({
+    where: { chave, autor: "CLIENTE", createdAt: { gte: new Date(Date.now() - SEGUNDOS_AUTOMATICA * 1000) } },
+    select: { id: true },
+  });
+  if (clienteAgora) {
+    if (lida.texto) await guardarMensagem(chave, "EQUIPE", `[resposta automática] ${lida.texto}`);
+    console.log(`[atendimento-ia] ${chave}: resposta automática (anúncio/aplicativo), não pausou`);
+    return "resposta automática do anúncio/aplicativo (atendente virtual continua)";
+  }
   const pausadaAte = new Date(Date.now() + PAUSA_HORAS * UMA_HORA);
   await prisma.atendimentoIaConversa.upsert({
     where: { chave },
@@ -191,11 +207,32 @@ export async function registrarMensagemDaCliente(lida: MensagemLida, nomePerfil:
   const chave = chaveDaConversa(lida.numero);
   const digitos = lida.numero.replace(/\D/g, "");
   if (chave.length < 10 || !digitos.startsWith("55")) return null;
-  await prisma.atendimentoIaConversa.upsert({
+  const conversa = await prisma.atendimentoIaConversa.upsert({
     where: { chave },
     create: { chave, numeroEnvio: digitos, nomePerfil: nomePerfil || null },
     update: { numeroEnvio: digitos, ...(nomePerfil ? { nomePerfil } : {}) },
   });
+  // A resposta automatica chegou segundos ANTES desta mensagem e deixou a
+  // atendente quieta: desfaz (nao foi a equipe).
+  const pausouEm = conversa.pausadaAte ? conversa.pausadaAte.getTime() - PAUSA_HORAS * UMA_HORA : 0;
+  const automatica =
+    pausouEm && Date.now() - pausouEm <= SEGUNDOS_AUTOMATICA * 1000
+      ? await prisma.atendimentoIaMensagem.findFirst({
+          where: { chave, autor: "EQUIPE", createdAt: { gte: new Date(pausouEm - 1000) } },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, texto: true },
+        })
+      : null;
+  if (automatica) {
+    await prisma.atendimentoIaConversa.update({ where: { chave }, data: { pausadaAte: null } });
+    await guardarMensagem(chave, "CLIENTE", anuncio ? `${lida.texto}\n[ela chegou clicando no anúncio: ${anuncio}]` : lida.texto);
+    // Esta mensagem ja foi respondida pela resposta automatica: coloca a
+    // resposta depois dela (a IA ve na ordem certa) e espera a proxima.
+    await prisma.atendimentoIaMensagem.deleteMany({ where: { id: automatica.id } });
+    await guardarMensagem(chave, "EQUIPE", `[resposta automática] ${automatica.texto}`);
+    console.log(`[atendimento-ia] ${chave}: a mensagem de segundos antes era automática, atendente continua`);
+    return "resposta automática já respondeu (atendente continua na próxima)";
+  }
   await guardarMensagem(chave, "CLIENTE", anuncio ? `${lida.texto}\n[ela chegou clicando no anúncio: ${anuncio}]` : lida.texto);
 
   if (modoAtendimentoIa() === "desligado") return null;
@@ -352,6 +389,7 @@ async function responderAgora(chave: string, agora: Date): Promise<string> {
   }
   if (!resultado.ok) {
     console.error(`[atendimento-ia] IA não respondeu: ${resultado.erro}`);
+    await avisarQueNaoRespondeu(chave, conversa.nomePerfil, ultima.texto, resultado.erro);
     return `erro da IA: ${resultado.erro}`;
   }
 
@@ -376,6 +414,9 @@ async function responderAgora(chave: string, agora: Date): Promise<string> {
       if (!envio.ok) return `erro ao enviar: ${envio.erro}`;
     }
     await guardarMensagem(chave, "IA", baloes.join("\n\n"));
+  } else if (!resultado.passar && !ehSoAgradecimento(ultima.texto)) {
+    // Ficou sem resposta para uma mensagem que pedia resposta: a equipe assume.
+    await avisarQueNaoRespondeu(chave, conversa.nomePerfil, ultima.texto, "a IA não escreveu resposta");
   }
 
   const passar = resultado.passar;
@@ -858,17 +899,30 @@ async function horariosLivresTexto(
     .map(([data, horas]) => [data, pertoDeAtendimento(data, padroes.filter((hora) => horas.has(hora))).slice(0, 2).sort()] as const)
     .filter(([, horas]) => horas.length > 0);
   // Nenhum horario padrao livre: oferece os encaixes que colam em outro atendimento.
-  const escolhidos =
+  let escolhidos =
     padroes.length > 0 && comPadrao.length > 0
       ? comPadrao
       : dias
           .map(([data, horas]) => [data, pertoDeAtendimento(data, [...horas]).slice(0, 2).sort()] as const)
           .filter(([, horas]) => horas.length > 0);
+  // A cliente pediu um dia: se ele nao tem horario padrao livre mas tem um
+  // encaixe, oferece o encaixe nesse dia (antes ela ficava sem o dia pedido).
+  let avisoDoDia = "";
+  if (inicio) {
+    const doDia = porDia.get(inicio);
+    if (!escolhidos.some(([data]) => data === inicio)) {
+      if (doDia && doDia.size > 0) {
+        escolhidos = [[inicio, pertoDeAtendimento(inicio, [...doDia]).slice(0, 2).sort()] as const, ...escolhidos];
+      } else {
+        avisoDoDia = `No dia ${diaParaCliente(inicio, hojeSP(agora))} não há horário livre${periodo === "qualquer" ? "" : periodo === "manha" ? " de manhã" : " à tarde"}. `;
+      }
+    }
+  }
   const linhas = escolhidos
     .slice(0, 4)
     .map(([data, horas]) => `📅 *${diaParaCliente(data, hoje)}* – ${juntarComOu(horas.slice(0, 3).map(horaFalada))}`);
-  if (linhas.length === 0) return "Sem horários livres nos próximos dias para isso. Diga que a equipe vai ver um encaixe e passe para a equipe.";
-  return `Horários livres para ${servico?.nome ?? "o procedimento"} (${duracao} min):\n${linhas.join("\n")}`;
+  if (linhas.length === 0) return `${avisoDoDia}Sem horários livres nos próximos dias para isso. Diga que a equipe vai ver um encaixe e passe para a equipe.`;
+  return `${avisoDoDia}${avisoDoDia ? "Os mais próximos:\n" : ""}Horários livres para ${servico?.nome ?? "o procedimento"} (${duracao} min):\n${linhas.join("\n")}`;
 }
 
 async function conversarComIa(
@@ -883,8 +937,13 @@ async function conversarComIa(
   const mensagens = paraMensagens(historico);
   let passar: PassarParaEquipe | null = null;
 
-  for (let rodada = 0; rodada < 4; rodada += 1) {
+  const RODADAS = 6;
+  let pediuTexto = false;
+  for (let rodada = 0; rodada < RODADAS; rodada += 1) {
     let dados: { content?: Bloco[]; stop_reason?: string; error?: { message?: string } };
+    // Ultima rodada: sem ferramentas, ela precisa escrever a resposta (nunca
+    // fica consultando a agenda sem parar e deixando a cliente sem resposta).
+    const ultimaRodada = rodada === RODADAS - 1 || pediuTexto;
     try {
       const resposta = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
@@ -893,7 +952,16 @@ async function conversarComIa(
           "anthropic-version": "2023-06-01",
           "content-type": "application/json",
         },
-        body: JSON.stringify({ model: modelo, max_tokens: 1200, system: sistema, tools: FERRAMENTAS, messages: mensagens }),
+        body: JSON.stringify({
+          model: modelo,
+          max_tokens: 1200,
+          system: ultimaRodada
+            ? `${sistema}\n\nATENÇÃO: responda a cliente agora com o que você já sabe (sem consultar mais nada).`
+            : sistema,
+          tools: FERRAMENTAS,
+          ...(ultimaRodada ? { tool_choice: { type: "none" } } : {}),
+          messages: mensagens,
+        }),
         signal: AbortSignal.timeout(30000),
       });
       dados = (await resposta.json()) as typeof dados;
@@ -910,6 +978,21 @@ async function conversarComIa(
         .map((bloco) => bloco.text)
         .join("\n")
         .trim();
+      // Consultou a agenda/base e terminou sem escrever nada (o caso do "dia 21
+      // a tarde"): pede a resposta de novo, sem ferramentas.
+      const ultimo = mensagens.at(-1);
+      if (
+        !texto.replace(SEM_RESPOSTA, "").trim() &&
+        !passar &&
+        !pediuTexto &&
+        rodada > 0 &&
+        ultimo?.role === "user" &&
+        Array.isArray(ultimo.content)
+      ) {
+        pediuTexto = true;
+        ultimo.content.push({ type: "text", text: "Agora escreva a resposta para a cliente com essas informações." });
+        continue;
+      }
       return { ok: true, texto, passar };
     }
 
@@ -953,6 +1036,20 @@ async function conversarComIa(
 
 // ---------------------------------------------------------------------------
 // Aviso para a equipe.
+
+/** A atendente nao conseguiu responder: avisa no celular e guarda o motivo. */
+async function avisarQueNaoRespondeu(chave: string, nomePerfil: string | null, ultimaMensagem: string, motivo: string) {
+  const nome = nomePerfil || "Cliente";
+  await prisma.whatsappEvento
+    .create({ data: { tipo: "ia-sem-resposta", telefone: chave, acao: `${motivo} (${nome}): ${ultimaMensagem.slice(0, 200)}`, bruto: "{}" } })
+    .catch(() => undefined);
+  await enviarPush({
+    titulo: "Atendente virtual não respondeu",
+    corpo: `${nome}\nÚltima mensagem: ${ultimaMensagem.slice(0, 120)}\nResponda pelo WhatsApp.`,
+    url: "/",
+    tag: `ia-sem-resposta-${chave}`,
+  }).catch(() => undefined);
+}
 
 const TITULOS: Record<string, string> = {
   quer_agendar: "Quer agendar (atendente virtual)",
