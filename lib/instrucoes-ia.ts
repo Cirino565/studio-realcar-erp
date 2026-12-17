@@ -9,6 +9,8 @@ export type InstrucoesIa = {
   endereco: string;
   mapa: string;
   sinal: string;
+  /** Mensagem do sinal e da politica, enviada inteira quando a cliente escolhe o horario. */
+  mensagemSinal: string;
   pagamento: string;
   regras: string;
   promocoes: string;
@@ -29,6 +31,13 @@ export const SECOES_IA: { campo: keyof InstrucoesIa; titulo: string; ajuda: stri
     ajuda: "Valor do sinal, como é pago, prazo para remarcar sem perder e o que acontece se faltar.",
     linhas: 3,
   },
+  {
+    campo: "mensagemSinal",
+    titulo: "💌 Mensagem do sinal e da política",
+    ajuda:
+      "Ela manda esta mensagem inteira quando a cliente escolhe o horário: depois vocês só enviam o Pix. Escreva {sinal} onde vai o valor (ela coloca o valor certo do procedimento).",
+    linhas: 10,
+  },
   { campo: "pagamento", titulo: "💳 Formas de pagamento", ajuda: "Pix, cartão, parcelamento...", linhas: 1 },
   {
     campo: "regras",
@@ -45,21 +54,33 @@ export const SECOES_IA: { campo: keyof InstrucoesIa; titulo: string; ajuda: stri
   { campo: "outras", titulo: "📝 Outras instruções", ajuda: "Qualquer outra orientação para ela.", linhas: 3 },
 ];
 
+export const MENSAGEM_SINAL_PADRAO = `Para garantir o seu horário, trabalhamos com um sinal de *{sinal}*, que é abatido do valor do procedimento no dia do atendimento. Ou seja: você não paga nada a mais, ele já entra no total. 💖
+
+*Nossa política de agendamento:*
+• Precisa cancelar ou remarcar? Basta avisar com no mínimo 1 dia de antecedência, e o sinal vale para o novo horário.
+• Seu horário tem 15 minutos de tolerância.
+• Em caso de falta, cancelamento em cima da hora ou atraso que impeça o atendimento, o sinal fica retido, pois o horário foi reservado exclusivamente para você.
+
+Ao realizar o pagamento do sinal, entendemos que você leu e concorda com a nossa política.
+
+Se tiver qualquer dúvida, fico à disposição para esclarecer antes do pagamento. 🤍`;
+
 export function instrucoesVazias(): InstrucoesIa {
-  return { endereco: "", mapa: "", sinal: "", pagamento: "", regras: "", promocoes: "", outras: "" };
+  return { endereco: "", mapa: "", sinal: "", mensagemSinal: "", pagamento: "", regras: "", promocoes: "", outras: "" };
 }
 
 /** Le o que esta guardado (JSON novo ou texto antigo num bloco so). */
 export function lerInstrucoes(texto?: string | null): InstrucoesIa {
   const vazio = instrucoesVazias();
   const valor = (texto || "").trim();
-  if (!valor) return vazio;
+  if (!valor) return { ...vazio, mensagemSinal: MENSAGEM_SINAL_PADRAO };
   if (valor.startsWith("{")) {
     try {
       const dados = JSON.parse(valor) as Partial<InstrucoesIa>;
       for (const chave of Object.keys(vazio) as (keyof InstrucoesIa)[]) {
         vazio[chave] = typeof dados[chave] === "string" ? dados[chave]!.trim() : "";
       }
+      if (!("mensagemSinal" in dados)) vazio.mensagemSinal = MENSAGEM_SINAL_PADRAO;
       return vazio;
     } catch {
       // texto que so comeca com "{": trata como antigo
@@ -79,17 +100,17 @@ export function lerInstrucoes(texto?: string | null): InstrucoesIa {
     else if (/^(promo|desconto)/.test(minuscula)) juntar("promocoes", linha);
     else juntar("regras", linha);
   }
+  vazio.mensagemSinal = MENSAGEM_SINAL_PADRAO;
   return vazio;
 }
 
-export function guardarInstrucoes(dados: InstrucoesIa): string | null {
+export function guardarInstrucoes(dados: InstrucoesIa): string {
   const limpo = instrucoesVazias();
-  let algum = false;
   for (const chave of Object.keys(limpo) as (keyof InstrucoesIa)[]) {
-    limpo[chave] = String(dados[chave] ?? "").trim().slice(0, 2000);
-    if (limpo[chave]) algum = true;
+    limpo[chave] = String(dados[chave] ?? "").trim().slice(0, 3000);
   }
-  return algum ? JSON.stringify(limpo) : null;
+  // Sempre JSON: assim "mensagem do sinal apagada de proposito" fica apagada.
+  return JSON.stringify(limpo);
 }
 
 /** Texto para a IA, organizado por assunto. */
@@ -97,6 +118,7 @@ export function instrucoesParaIa(texto?: string | null): string {
   const dados = lerInstrucoes(texto);
   const partes: string[] = [];
   for (const secao of SECOES_IA) {
+    if (secao.campo === "mensagemSinal") continue; // vai numa parte propria
     const valor = dados[secao.campo].trim();
     if (!valor) continue;
     const titulo = secao.titulo.replace(/^\S+\s/, "");

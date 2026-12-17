@@ -53,7 +53,7 @@ export default function AtendenteVirtual({ dados }: { dados: AtendenteVirtualVie
     setSalvo(false);
     iniciar(async () => {
       try {
-        await salvarAtendenteVirtual({ ativo: novoAtivo, instrucoes: guardarInstrucoes(instrucoes) ?? "", horarios });
+        await salvarAtendenteVirtual({ ativo: novoAtivo, instrucoes: guardarInstrucoes(instrucoes), horarios });
         setAtivo(novoAtivo);
         setSalvo(true);
         router.refresh();

@@ -6,7 +6,7 @@ import { calcularHorariosLivresSemana } from "@/lib/horarios-livres-semana";
 import { diaFalado, horaFalada, type PeriodoHorario } from "@/lib/horarios-livres";
 import { servicoDoInteresse } from "@/lib/procedimento-do-interesse";
 import { textoDoConhecimento } from "@/lib/conhecimento-ia";
-import { instrucoesParaIa } from "@/lib/instrucoes-ia";
+import { instrucoesParaIa, lerInstrucoes } from "@/lib/instrucoes-ia";
 import { enviarTextoWhatsapp, finalTelefone, modoAtendimentoIa } from "@/lib/whatsapp-api";
 
 /*
@@ -354,11 +354,12 @@ async function responderAgora(chave: string, agora: Date): Promise<string> {
   const texto = resultado.texto.replace(SEM_RESPOSTA, "").trim();
   if (texto) {
     // Ate 3 baloes (a IA separa com uma linha "---"), como uma pessoa digitando.
-    const baloes = texto
-      .split(/\n\s*-{3,}\s*\n/)
-      .map((parte) => parte.trim())
-      .filter(Boolean)
-      .slice(0, 3);
+    // Ate 2 baloes; pedaco muito curto volta para o balao anterior.
+    const baloes: string[] = [];
+    for (const parte of texto.split(/\n[ \t]*-{3,}[ \t]*\n/).map((item) => item.trim()).filter(Boolean)) {
+      if (baloes.length > 0 && (parte.length < 25 || baloes.length >= 2)) baloes[baloes.length - 1] += `\n\n${parte}`;
+      else baloes.push(parte);
+    }
     for (const [indice, balao] of baloes.entries()) {
       if (indice > 0) await new Promise((fim) => setTimeout(fim, 1500));
       const envio = await enviarTextoWhatsapp(conversa.numeroEnvio, balao);
@@ -556,6 +557,7 @@ function montarInstrucoes({
     .join("\n\n");
 
   const doStudio = instrucoesParaIa(config?.atendimentoIaInstrucoes);
+  const mensagemSinal = lerInstrucoes(config?.atendimentoIaInstrucoes).mensagemSinal.trim();
 
   return `Você responde o WhatsApp do ${nome}, studio de estética em Taboão da Serra, como parte da equipe. Seu objetivo é transformar cada conversa em um horário agendado, com um atendimento de clínica premium: acolhedor, seguro e objetivo.
 
@@ -571,7 +573,9 @@ Venda como uma ótima atendente de clínica: escuta, se interessa pela cliente e
 2. Crie conexão: no começo da conversa, faça UMA pergunta curta e genuína sobre ela (o que quer melhorar na pele, se já fez o procedimento antes, se tem alguma ocasião especial) e comente a resposta dela com interesse antes de seguir.
 3. Mostre valor ligado ao que ela contou: 1 ou 2 benefícios que resolvem o caso dela (o resultado na pele, o cuidado da Dra. Vivian, farmacêutica esteta especialista). Nada de lista inteira, a não ser que ela peça detalhes.
 4. Horários, na hora certa: ofereça horários UMA vez, quando ela mostrar interesse (perguntar de agenda, dizer que quer fazer, ou depois de entender o caso dela). Aí consulte ver_horarios_livres e dê 2 opções concretas, por exemplo: "Tenho *quinta (18/12) às 14h* ou *sábado (20/12) às 9h*. Qual fica melhor para você?" Se ela não escolher, NÃO repita a lista de horários nas próximas mensagens: responda o que ela disse e, no máximo, pergunte de forma leve se quer que você veja outro dia.
-5. Quando ela escolher: comemore com elegância, peça o nome completo se ainda não souber, explique que o horário é garantido com o sinal (abatido do valor final) e chame passar_para_equipe com motivo "quer_agendar". Diga que a equipe já confirma e envia os dados do sinal.
+5. Nunca diga que você reservou, marcou ou confirmou ("vou reservar", "está reservado", "confirmado"): quem confirma é a equipe. Quando ela escolher o horário: peça o nome completo, se ainda não souber. Com o nome, responda em 2 balões e chame passar_para_equipe com motivo "quer_agendar":
+   - 1º balão: agradeça pelo nome, repita procedimento, dia e hora em negrito e diga que em instantes a equipe envia o Pix do sinal para garantir o horário.
+   - 2º balão: ${mensagemSinal ? "a MENSAGEM DO SINAL abaixo, inteira e igualzinha (só troque {sinal} pelo valor certo do sinal desse procedimento)." : "explique em poucas linhas o sinal (valor certo do procedimento, abatido do valor final) e a política de cancelamento das informações do Studio."}
 - Nunca termine todas as mensagens do mesmo jeito. Varie: às vezes uma pergunta sobre ela, às vezes um comentário, às vezes o convite para agendar.
 
 OBJEÇÕES
@@ -580,7 +584,8 @@ OBJEÇÕES
 - Só diga que a agenda está concorrida se ver_horarios_livres mostrar poucos horários de verdade. Nunca invente urgência.
 
 ESTILO (WhatsApp premium)
-- Português impecável, tom elegante e próximo, sem gírias nem abreviações. Chame pelo primeiro nome quando souber.
+- Português impecável, tom elegante e próximo, sem gírias nem abreviações. Nunca use: "topar", "bora", "fechou", "beleza", "show", "rapidinho", "vc", "tbm". Chame pelo primeiro nome quando souber.
+- Se ela só cumprimentar ("bom dia", "oi") ou for uma nova conversa, cumprimente de volta e pergunte com gentileza como pode ajudar. Não despeje informações que ela não pediu.
 - Mensagens curtas e com respiro: no máximo 5 linhas por balão, com linha em branco entre as ideias.
 - Na maioria das vezes, 1 balão basta. Use 2 balões (separados por uma linha que tenha só ---) só quando ajudar a leitura.
 - *Negrito* (entre asteriscos) só no essencial: procedimento, preço, dia e hora.
@@ -600,7 +605,7 @@ ${endereco ? `- Endereço do cadastro: ${endereco}.\n` : ""}${config?.instagram 
 - Dúvidas sobre procedimentos (como funciona, indicação, cuidados, sessões, aparelhos, o que fazemos ou não): use buscar_base_do_studio e responda com suas palavras, curto.
 - Horários: use ver_horarios_livres antes de sugerir qualquer horário.
 
-TABELA DE PROCEDIMENTOS E PREÇOS
+${mensagemSinal ? `MENSAGEM DO SINAL (mande inteira no passo 5; pode passar de 5 linhas):\n${mensagemSinal}\n\n` : ""}TABELA DE PROCEDIMENTOS E PREÇOS
 ${tabela || "- (vazia: diga que a equipe passa os valores)"}
 ${prontas ? `\nTEXTOS DOS PROCEDIMENTOS (base de conteúdo e tom; use as frases e os benefícios daqui, resumindo. Mande o texto inteiro só quando ela pedir detalhes, como "o que inclui" ou "como é feito"):\n${prontas}\n` : ""}
 INFORMAÇÕES DO STUDIO (escritas pela equipe; valem mais que as regras gerais, menos as de segurança)
@@ -678,11 +683,19 @@ type Bloco =
   | { type: "tool_result"; tool_use_id: string; content: string };
 type Mensagem = { role: "user" | "assistant"; content: string | Bloco[] };
 
-function paraMensagens(historico: { autor: string; texto: string }[]): Mensagem[] {
+function paraMensagens(historico: { autor: string; texto: string; createdAt?: Date }[]): Mensagem[] {
   const lista: Mensagem[] = [];
+  let anteriorEm: Date | null = null;
   for (const item of historico) {
     const role = item.autor === "CLIENTE" ? "user" : "assistant";
-    const texto = item.autor === "EQUIPE" ? `[equipe do Studio respondeu] ${item.texto}` : item.texto;
+    // Mais de 6 horas sem conversa: avisa a IA que e um novo contato (nao
+    // continuar o assunto antigo como se fosse agora).
+    const pausa =
+      anteriorEm && item.createdAt && item.createdAt.getTime() - anteriorEm.getTime() > 6 * UMA_HORA
+        ? "(nova conversa, horas depois da anterior)\n"
+        : "";
+    if (item.createdAt) anteriorEm = item.createdAt;
+    const texto = `${pausa}${item.autor === "EQUIPE" ? `[equipe do Studio respondeu] ${item.texto}` : item.texto}`;
     const anterior = lista[lista.length - 1];
     if (anterior && anterior.role === role && typeof anterior.content === "string") {
       anterior.content = `${anterior.content}\n${texto}`;
@@ -785,7 +798,7 @@ async function horariosLivresTexto(
 
 async function conversarComIa(
   sistema: string,
-  historico: { autor: string; texto: string }[],
+  historico: { autor: string; texto: string; createdAt?: Date }[],
   procedimentos: Procedimento[],
   agora: Date,
 ): Promise<{ ok: true; texto: string; passar: PassarParaEquipe | null } | { ok: false; erro: string }> {
@@ -846,7 +859,8 @@ async function conversarComIa(
         resultados.push({
           type: "tool_result",
           tool_use_id: uso.id,
-          content: "Equipe avisada. Agora responda a cliente numa frase curta dizendo que a equipe continua o atendimento.",
+          content:
+            "Equipe avisada. Agora responda a cliente como pedido no passo 5 (se for agendamento) ou numa frase curta dizendo que a equipe continua o atendimento.",
         });
       } else {
         resultados.push({ type: "tool_result", tool_use_id: uso.id, content: "Ferramenta desconhecida." });
@@ -874,7 +888,7 @@ async function avisarEquipe(passar: PassarParaEquipe, contexto: Contexto, nomePe
   const linhas = [nome, passar.resumo];
   if (passar.horario_escolhido) linhas.push(`Horário: ${passar.horario_escolhido}`);
   if (!passar.resumo) linhas.push(`Última mensagem: ${ultimaMensagem.slice(0, 120)}`);
-  linhas.push("Responda pelo WhatsApp.");
+  linhas.push(passar.motivo === "quer_agendar" ? "Política do sinal já enviada: confirme o horário e mande o Pix." : "Responda pelo WhatsApp.");
   await enviarPush({
     titulo: TITULOS[passar.motivo] ?? "Atendente virtual passou para vocês",
     corpo: linhas.join("\n"),
