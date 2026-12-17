@@ -378,6 +378,25 @@ export default function AgendaClient({
   const [selectedAppointment, setSelectedAppointment] =
     useState<AgendamentoAgenda | null>(null);
 
+  // Voltou da ficha da cliente ("Ver ficha e histórico"): abre de novo o
+  // atendimento que estava aberto e tira o aviso do endereco.
+  const [reabriuDaFicha, setReabriuDaFicha] = useState(false);
+  useEffect(() => {
+    if (reabriuDaFicha) return;
+    setReabriuDaFicha(true);
+    try {
+      const url = new URL(window.location.href);
+      const aberto = Number(url.searchParams.get("aberto"));
+      if (!aberto) return;
+      url.searchParams.delete("aberto");
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`);
+      const item = agendamentosAtuais.find((atual) => atual.id === aberto);
+      if (item) setSelectedAppointment(item);
+    } catch {
+      // nada: a agenda abre normal
+    }
+  }, [reabriuDaFicha, agendamentosAtuais]);
+
   const [messageAppointment, setMessageAppointment] =
     useState<AgendamentoAgenda | null>(null);
 

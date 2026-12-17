@@ -668,8 +668,21 @@ export default function AppointmentDetailsModal({
                 cliente sem sair da agenda e procurar na lista. */}
             <Link
               href={`/clientes/${currentAppointment.cliente.id}`}
-              target="_blank"
-              rel="noopener noreferrer"
+              onClick={() => {
+                // Ao tocar em "Voltar" na ficha, a agenda abre de novo neste
+                // atendimento (no mesmo dia), sem refazer o caminho.
+                try {
+                  const url = new URL(window.location.href);
+                  url.searchParams.set(
+                    "data",
+                    new Date(currentAppointment.data).toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }),
+                  );
+                  url.searchParams.set("aberto", String(currentAppointment.id));
+                  window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`);
+                } catch {
+                  // sem isso, so nao reabre sozinho
+                }
+              }}
               className="flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold text-slate-700 shadow-sm transition hover:border-violet-200 hover:bg-violet-50/40 hover:text-violet-800"
             >
               <span className="flex items-center gap-2">
@@ -677,7 +690,7 @@ export default function AppointmentDetailsModal({
                 Ver ficha e histórico
               </span>
               <span className="text-[10px] font-semibold text-slate-400">
-                abre em outra aba
+                o Voltar traz de volta aqui
               </span>
             </Link>
 
