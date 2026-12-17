@@ -109,6 +109,11 @@ export async function processarEventoWhatsapp(corpo: string) {
   // Atendente virtual: o que a equipe mandou pelo aplicativo (eco) e o texto
   // da cliente (para responder e lembrar o assunto).
   const lida = lerMensagemWhatsapp(corpo);
+  // A mesma mensagem chega por dois caminhos da Telnyx (conta do WhatsApp e
+  // perfil de mensagens), com codigos diferentes: so a primeira conta.
+  if (lida && lida.tipo !== "ignorar" && chegouPelosDoisCaminhos(lida)) {
+    return { acao: "repetido (mesma mensagem pelo outro caminho da Telnyx)" };
+  }
   if (lida?.eco) {
     acao = await registrarMensagemDaEquipe(lida).catch((erro) => {
       console.error("[atendimento-ia] erro ao registrar eco", erro);
@@ -185,6 +190,19 @@ export async function processarEventoWhatsapp(corpo: string) {
     .catch(() => undefined);
 
   return { acao };
+}
+
+// Assinaturas das ultimas mensagens (numero + texto), por 20 segundos. Fica na
+// memoria: leve, e os dois avisos chegam no mesmo segundo.
+const globalDuplicadas = globalThis as unknown as { __whatsappRecentes?: Map<string, number> };
+function chegouPelosDoisCaminhos(lida: { eco: boolean; numero: string; texto: string }) {
+  const recentes = (globalDuplicadas.__whatsappRecentes ??= new Map());
+  const agora = Date.now();
+  for (const [chave, quando] of recentes) if (agora - quando > 20_000) recentes.delete(chave);
+  const assinatura = `${lida.eco ? "E" : "C"}|${finalTelefone(lida.numero)}|${lida.texto.trim().toLowerCase()}`;
+  if (recentes.has(assinatura)) return true;
+  recentes.set(assinatura, agora);
+  return false;
 }
 
 type AgendamentoResposta = {
