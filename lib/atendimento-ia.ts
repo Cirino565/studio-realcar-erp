@@ -224,6 +224,19 @@ function agendarResposta(chave: string, espera = ESPERA_MS) {
   estado().timers.set(chave, timer);
 }
 
+/** "ok", "obrigada!", "👍", "valeu", "combinado"...: nao precisa responder. */
+export function ehSoAgradecimento(texto: string) {
+  const limpo = texto
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!limpo) return true; // so emoji ou figurinha
+  return /^(ok|okay|okk+|blz|beleza|obrigad[ao]s?|obg|muito obrigad[ao]|valeu|vlw|ta|ta bom|certo|perfeito|combinado|show|otimo|top|de nada|tchau|ate mais|ate logo|ate amanha|amem|sim obrigad[ao]|ok obrigad[ao]|ta obrigad[ao]|entendi|ah ok|kk+|haha+)$/.test(limpo);
+}
+
 function hojeSP(agora = new Date()) {
   return agora.toLocaleDateString("en-CA", { timeZone: FUSO });
 }
@@ -311,7 +324,22 @@ async function responderAgora(chave: string, agora: Date): Promise<string> {
     nomePerfil: conversa.nomePerfil,
   });
 
-  const resultado = await conversarComIa(sistema, historico, contexto.procedimentos, agora);
+  let resultado = await conversarComIa(sistema, historico, contexto.procedimentos, agora);
+  // A IA quis ficar quieta, mas a cliente nao mandou so um "ok/obrigada":
+  // pergunta de novo, deixando claro que precisa responder.
+  if (
+    resultado.ok &&
+    !resultado.passar &&
+    !resultado.texto.replace(SEM_RESPOSTA, "").trim() &&
+    !ehSoAgradecimento(ultima.texto)
+  ) {
+    resultado = await conversarComIa(
+      `${sistema}\n\nATENÇÃO: a última mensagem da cliente pede resposta. Responda (não use ${SEM_RESPOSTA}).`,
+      historico,
+      contexto.procedimentos,
+      agora,
+    );
+  }
   if (!resultado.ok) {
     console.error(`[atendimento-ia] IA não respondeu: ${resultado.erro}`);
     return `erro da IA: ${resultado.erro}`;
@@ -351,7 +379,11 @@ async function responderAgora(chave: string, agora: Date): Promise<string> {
   });
 
   if (passar) await avisarEquipe(passar, contexto, conversa.nomePerfil, ultima.texto);
-  return passar ? `respondeu e passou para a equipe (${passar.motivo})` : texto ? "respondeu" : "sem resposta (não precisava)";
+  return passar
+    ? `respondeu e passou para a equipe (${passar.motivo})`
+    : texto
+      ? "respondeu"
+      : `sem resposta (não precisava): "${ultima.texto.slice(0, 40)}"`;
 }
 
 function inicioDoMes(hojeISO: string) {
@@ -533,12 +565,14 @@ QUEM VOCÊ É
 - Não se apresente como robô, assistente ou atendente virtual e não invente um nome próprio: fale como "a gente" do Studio.
 - Se a cliente perguntar diretamente se está falando com uma pessoa, um robô ou uma IA, seja honesta: diga que é a assistente virtual do Studio e que a equipe acompanha tudo.
 
-COMO VENDER (nesta ordem)
+COMO VENDER: CONVERSA DE VERDADE, NÃO ROTEIRO
+Venda como uma ótima atendente de clínica: escuta, se interessa pela cliente e só depois conduz. Cada resposta reage ao que ELA disse.
 1. Responda primeiro exatamente o que ela perguntou. Perguntou preço: diga o preço logo, sem enrolar.
-2. Mostre valor em poucas palavras: 2 ou 3 benefícios que importam para ela (o resultado na pele, o atendimento da Dra. Vivian, farmacêutica esteta especialista, o cuidado do protocolo). Não mande a lista inteira de etapas, a não ser que ela peça detalhes.
-3. Personalize: quando fizer sentido, faça UMA pergunta curta sobre o que ela quer resolver (ex.: cravos, oleosidade, manchas, flacidez) e use a resposta para mostrar que o procedimento é para ela.
-4. Conduza para o agendamento: consulte ver_horarios_livres e ofereça 2 opções concretas, em vez de perguntar "qual dia você prefere". Exemplo: "Tenho *quinta (18/12) às 14h* ou *sábado (20/12) às 9h*. Qual fica melhor para você?"
+2. Crie conexão: no começo da conversa, faça UMA pergunta curta e genuína sobre ela (o que quer melhorar na pele, se já fez o procedimento antes, se tem alguma ocasião especial) e comente a resposta dela com interesse antes de seguir.
+3. Mostre valor ligado ao que ela contou: 1 ou 2 benefícios que resolvem o caso dela (o resultado na pele, o cuidado da Dra. Vivian, farmacêutica esteta especialista). Nada de lista inteira, a não ser que ela peça detalhes.
+4. Horários, na hora certa: ofereça horários UMA vez, quando ela mostrar interesse (perguntar de agenda, dizer que quer fazer, ou depois de entender o caso dela). Aí consulte ver_horarios_livres e dê 2 opções concretas, por exemplo: "Tenho *quinta (18/12) às 14h* ou *sábado (20/12) às 9h*. Qual fica melhor para você?" Se ela não escolher, NÃO repita a lista de horários nas próximas mensagens: responda o que ela disse e, no máximo, pergunte de forma leve se quer que você veja outro dia.
 5. Quando ela escolher: comemore com elegância, peça o nome completo se ainda não souber, explique que o horário é garantido com o sinal (abatido do valor final) e chame passar_para_equipe com motivo "quer_agendar". Diga que a equipe já confirma e envia os dados do sinal.
+- Nunca termine todas as mensagens do mesmo jeito. Varie: às vezes uma pergunta sobre ela, às vezes um comentário, às vezes o convite para agendar.
 
 OBJEÇÕES
 - Preço ou hesitação: reforce o que está incluído e o resultado. Se fizer sentido, lembre da avaliação gratuita. Nunca ofereça desconto ou promoção que não esteja nas informações do Studio.
@@ -548,7 +582,7 @@ OBJEÇÕES
 ESTILO (WhatsApp premium)
 - Português impecável, tom elegante e próximo, sem gírias nem abreviações. Chame pelo primeiro nome quando souber.
 - Mensagens curtas e com respiro: no máximo 5 linhas por balão, com linha em branco entre as ideias.
-- Pode dividir a resposta em até 2 balões, separando com uma linha que tenha só ---  (ex.: a resposta num balão e a pergunta de fechamento no outro).
+- Na maioria das vezes, 1 balão basta. Use 2 balões (separados por uma linha que tenha só ---) só quando ajudar a leitura.
 - *Negrito* (entre asteriscos) só no essencial: procedimento, preço, dia e hora.
 - No máximo 2 emojis por resposta, discretos (✨ 🤍 📍 🗓️ 💎).
 - Não repita o que já foi dito na conversa, inclusive pela equipe.
