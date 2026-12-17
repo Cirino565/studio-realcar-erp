@@ -81,22 +81,33 @@ export function lerMensagemWhatsapp(corpo: string): MensagemLida | null {
   const dados = obj(evento.data);
   const tipoEvento = txt(dados?.event_type);
   const payload = obj(dados?.payload);
+  // Formatos aceitos: Telnyx (payload.body / payload.text), Telnyx com o
+  // aviso da Meta dentro (payload.messages / payload.message_echoes) e Meta
+  // direto (entry[].changes[].value).
   const entradas = Array.isArray(evento.entry) ? (evento.entry as Objeto[]) : [];
-  const meta =
-    entradas
+  const valores: Objeto[] = [
+    ...entradas
       .flatMap((item) => (Array.isArray(item?.changes) ? (item.changes as Objeto[]) : []))
-      .flatMap((mudanca) => {
-        const valor = obj(mudanca?.value);
-        return Array.isArray(valor?.messages) ? (valor.messages as Objeto[]) : [];
-      })[0] ?? null;
-  if (!payload && !meta) return null;
+      .map((mudanca) => obj(mudanca?.value))
+      .filter((valor): valor is Objeto => Boolean(valor)),
+    ...(payload ? [payload] : []),
+  ];
+  const primeira = (campo: string) =>
+    valores.flatMap((valor) => (Array.isArray(valor[campo]) ? (valor[campo] as Objeto[]) : []))[0] ?? null;
+  const meta = primeira("messages");
+  const metaEco = primeira("message_echoes");
+  const contato = primeira("contacts");
+  if (!payload && !meta && !metaEco) return null;
 
-  const eco = tipoEvento === "message.echo" || txt(payload?.origin) === "whatsapp_business_app";
+  const eco =
+    /echo/i.test(tipoEvento) || txt(payload?.origin) === "whatsapp_business_app" || (Boolean(metaEco) && !meta);
   if (!eco && txt(payload?.direction) === "outbound") return null;
   if (!eco && payload && !/received|inbound/i.test(tipoEvento) && !meta) return null;
 
-  const numero = eco ? numeroDe(payload?.to) : numeroDe(payload?.from) || txt(meta?.from);
-  const corpoMsg = obj(payload?.body) ?? meta;
+  const numero = eco
+    ? numeroDe(payload?.to) || txt(metaEco?.to)
+    : numeroDe(payload?.from) || txt(meta?.from) || txt(contato?.wa_id);
+  const corpoMsg = obj(payload?.body) ?? (eco ? metaEco ?? meta : meta);
   const tipoMsg = txt(corpoMsg?.type).toLowerCase();
 
   if (tipoMsg === "revoke" || tipoMsg === "edit" || tipoMsg === "reaction" || tipoMsg === "system") {
