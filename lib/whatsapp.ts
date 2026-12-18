@@ -189,7 +189,7 @@ export function normalizeBrazilianPhone(phone?: string | null) {
 
 // Cuidados antes da depilacao a laser: vao junto da confirmacao/lembrete
 // sempre que o procedimento for de depilacao (ninguem precisa lembrar).
-const CUIDADOS_PRE_DEPILACAO = [
+export const CUIDADOS_PRE_DEPILACAO = [
   "*CUIDADOS PRÉ-DEPILAÇÃO A LASER*",
   "",
   "• Evite exposição solar e bronzeamento antes da sessão.",

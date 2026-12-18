@@ -1,8 +1,13 @@
 import { prisma } from "@/lib/prisma";
+import { guardarMensagemAutomatica } from "@/lib/atendimento-ia";
+import { enviarPush } from "@/lib/push";
+import { chaveTelefone } from "@/lib/telefone-chave";
+import { CUIDADOS_PRE_DEPILACAO, normalizeBrazilianPhone, procedimentoEhDepilacao } from "@/lib/whatsapp";
 import { agoraSaoPaulo, inicioDia, primeiroNome } from "@/lib/aniversario-automatico";
 import { lerProcedimentosExtras, nomesParaMensagem } from "@/lib/procedimentos-extras";
 import {
   enviarAgendamentoConfirmadoWhatsapp,
+  enviarTextoWhatsapp,
   modoAgendamentoConfirmado,
   templateDoAgendamento,
   templateDoAgendamentoSemSinal,
@@ -161,5 +166,99 @@ async function enviar(agendamentoId: number, agora: Date) {
       enviadoEm: agora,
     },
   });
+
+  // Depilacao marcada para hoje/amanha: a confirmacao da vespera (que leva os
+  // cuidados) nao vai sair, entao os cuidados vao agora.
+  const nomes = [agendamento.procedimento, ...lerProcedimentosExtras(agendamento.procedimentosExtras).map((extra) => extra.nome)];
+  if (nomes.some((nome) => procedimentoEhDepilacao(nome)) && semConfirmacaoDaVespera(agendamento.data, agora)) {
+    await enviarCuidadosDepilacao({
+      agendamentoId: agendamento.id,
+      clienteId: agendamento.clienteId,
+      nome: agendamento.cliente.nome,
+      telefone: telefoneCliente,
+      agora,
+    }).catch((erro) => console.error("[whatsapp] cuidados da depilação", erro));
+  }
   return { enviado: true, motivo: "ligado" };
+}
+
+const CATEGORIA_CUIDADOS = "Cuidados pré-depilação";
+
+function diaSP(data: Date) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: FUSO, year: "numeric", month: "2-digit", day: "2-digit" }).format(data);
+}
+
+/**
+ * A confirmacao da vespera nao sai para horario marcado hoje. Ela sai no dia
+ * anterior (no sabado ja vao as de segunda). Entao: atendimento hoje, amanha,
+ * ou na segunda quando hoje e sabado = nao vai ter confirmacao da vespera.
+ */
+export function semConfirmacaoDaVespera(dataAtendimento: Date, agora: Date) {
+  const hoje = diaSP(agora);
+  const dia = diaSP(dataAtendimento);
+  const [a, m, d] = hoje.split("-").map(Number);
+  const somar = (n: number) => new Date(Date.UTC(a, m - 1, d + n)).toISOString().slice(0, 10);
+  const sabado = new Date(Date.UTC(a, m - 1, d)).getUTCDay() === 6;
+  return dia <= somar(1) || (sabado && dia <= somar(2));
+}
+
+/**
+ * Manda os cuidados pre-depilacao como mensagem de texto. O WhatsApp so deixa
+ * mandar texto livre ate 24 h depois da ultima mensagem da cliente; fora disso
+ * avisa a equipe para mandar pelo aplicativo.
+ */
+async function enviarCuidadosDepilacao(dados: {
+  agendamentoId: number;
+  clienteId: number;
+  nome: string;
+  telefone: string;
+  agora: Date;
+}) {
+  const jaFoi = await prisma.comunicacaoRegistro.count({
+    where: { agendamentoId: dados.agendamentoId, categoria: CATEGORIA_CUIDADOS },
+  });
+  if (jaFoi > 0) return;
+
+  const chave = chaveTelefone(dados.telefone);
+  const ultimaDela = chave.length === 10
+    ? await prisma.atendimentoIaMensagem.findFirst({
+        where: { chave, autor: "CLIENTE", createdAt: { gte: new Date(dados.agora.getTime() - 23 * 60 * 60 * 1000) } },
+        select: { id: true },
+      })
+    : null;
+
+  const texto = `${primeiroNome(dados.nome)}, como sua sessão é logo, já te mando os cuidados para ela 💜\n\n${CUIDADOS_PRE_DEPILACAO}`;
+  const resultado = ultimaDela
+    ? await enviarTextoWhatsapp(normalizeBrazilianPhone(dados.telefone) || dados.telefone, texto)
+    : { ok: false as const, erro: "fora da janela de 24 h do WhatsApp" };
+
+  if (!resultado.ok) {
+    await enviarPush({
+      titulo: "Mande os cuidados da depilação",
+      corpo: `${dados.nome}: a sessão é logo e os cuidados não saíram sozinhos (${resultado.erro}). Mande pelo WhatsApp.`,
+      url: "/agenda",
+      tag: `cuidados-${dados.agendamentoId}`,
+    }).catch(() => undefined);
+    await prisma.whatsappEvento
+      .create({ data: { tipo: "cuidados-erro", telefone: dados.telefone, agendamentoId: dados.agendamentoId, acao: `erro: ${resultado.erro}`, bruto: "{}" } })
+      .catch(() => undefined);
+    return;
+  }
+
+  await prisma.comunicacaoRegistro.create({
+    data: {
+      clienteId: dados.clienteId,
+      agendamentoId: dados.agendamentoId,
+      destinatarioNome: dados.nome,
+      telefone: dados.telefone,
+      categoria: CATEGORIA_CUIDADOS,
+      canal: "WhatsApp",
+      mensagem: texto,
+      status: "Enviada",
+      usuario: "Envio automático",
+      abertoEm: dados.agora,
+      enviadoEm: dados.agora,
+    },
+  });
+  await guardarMensagemAutomatica(dados.telefone, texto);
 }
