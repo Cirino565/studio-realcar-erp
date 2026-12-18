@@ -32,6 +32,18 @@ export type CompraServico = {
   procedimento: string;
   valor: number;
   grupo: GrupoEntrada;
+  // false = produto ou kit (entra no total gasto, mas nao e porta de entrada
+  // nem "outro procedimento"). Sem o campo = servico.
+  servico?: boolean;
+};
+
+export type LinhaPorta = {
+  procedimento: string;
+  clientes: number;
+  porGrupo: Record<GrupoEntrada, number>;
+  // Tudo o que essas clientes pagaram ate hoje (servicos e produtos).
+  gastoTotal: number;
+  mediaPorCliente: number;
 };
 
 export type LinhaGrupo = {
@@ -53,7 +65,7 @@ export type PessoaQueComprou = {
 
 export type ResultadoPortaEntrada = {
   totalClientesQueEntraram: number; // por qualquer porta, no periodo
-  portas: { procedimento: string; clientes: number }[]; // top portas de entrada
+  portas: LinhaPorta[]; // portas de entrada, da que mais trouxe clientes
   limpeza: LinhaGrupo;
   porGrupo: LinhaGrupo[];
   pessoas: PessoaQueComprou[];
@@ -90,20 +102,26 @@ export function calcularPortaEntrada(
   hoje: string,
 ): ResultadoPortaEntrada {
   const porCliente = new Map<number, CompraServico[]>();
+  const gastoPorCliente = new Map<number, number>();
   for (const compra of compras) {
+    gastoPorCliente.set(compra.clienteId, (gastoPorCliente.get(compra.clienteId) ?? 0) + compra.valor);
+    if (compra.servico === false) continue;
     const lista = porCliente.get(compra.clienteId) ?? [];
     lista.push(compra);
     porCliente.set(compra.clienteId, lista);
   }
 
-  const contagemPortas = new Map<string, { rotulo: string; clientes: number }>();
+  const contagemPortas = new Map<
+    string,
+    { rotulo: string; clientes: number; porGrupo: Record<GrupoEntrada, number>; gastoTotal: number }
+  >();
   const limpeza = linhaVazia("google");
   const grupos = new Map<GrupoEntrada, LinhaGrupo>(ORDEM_GRUPOS.map((g) => [g, linhaVazia(g)]));
   const pessoas: PessoaQueComprou[] = [];
   let totalClientesQueEntraram = 0;
   let recentes = 0;
 
-  for (const lista of porCliente.values()) {
+  for (const [clienteId, lista] of porCliente) {
     lista.sort((a, b) => a.dia.localeCompare(b.dia));
     const primeiroDia = lista[0].dia;
     // A porta de entrada e de quem ENTROU no periodo (primeira compra paga nele).
@@ -111,10 +129,21 @@ export function calcularPortaEntrada(
     totalClientesQueEntraram += 1;
 
     const doPrimeiroDia = lista.filter((c) => c.dia === primeiroDia);
-    for (const nome of new Set(doPrimeiroDia.map((c) => c.procedimento.trim()))) {
-      const chave = normalizar(nome);
-      const atual = contagemPortas.get(chave) ?? { rotulo: nome, clientes: 0 };
+    const chavesDoDia = new Map<string, string>();
+    for (const compra of doPrimeiroDia) {
+      const nome = compra.procedimento.trim();
+      if (!chavesDoDia.has(normalizar(nome))) chavesDoDia.set(normalizar(nome), nome);
+    }
+    for (const [chave, nome] of chavesDoDia) {
+      const atual = contagemPortas.get(chave) ?? {
+        rotulo: nome,
+        clientes: 0,
+        porGrupo: { google: 0, instagram: 0, indicacao: 0, organico: 0 },
+        gastoTotal: 0,
+      };
       atual.clientes += 1;
+      atual.porGrupo[lista[0].grupo] += 1;
+      atual.gastoTotal += gastoPorCliente.get(clienteId) ?? 0;
       contagemPortas.set(chave, atual);
     }
 
@@ -156,8 +185,14 @@ export function calcularPortaEntrada(
     totalClientesQueEntraram,
     portas: [...contagemPortas.values()]
       .sort((a, b) => b.clientes - a.clientes || a.rotulo.localeCompare(b.rotulo))
-      .slice(0, 8)
-      .map((p) => ({ procedimento: p.rotulo, clientes: p.clientes })),
+      .slice(0, 12)
+      .map((p) => ({
+        procedimento: p.rotulo,
+        clientes: p.clientes,
+        porGrupo: p.porGrupo,
+        gastoTotal: p.gastoTotal,
+        mediaPorCliente: p.clientes > 0 ? p.gastoTotal / p.clientes : 0,
+      })),
     limpeza,
     porGrupo: ORDEM_GRUPOS.map((g) => grupos.get(g)!),
     pessoas: pessoas.sort((a, b) => b.valor - a.valor),
@@ -165,22 +200,23 @@ export function calcularPortaEntrada(
   };
 }
 
-/** Itens de servico pagos (valor > 0), com a origem do primeiro contato. */
+/** Itens pagos (valor > 0): servicos, produtos e kits, com a origem do primeiro contato. */
 export async function buscarComprasPagas(): Promise<CompraServico[]> {
   const linhas = await prisma.$queryRaw<
-    Array<{ clienteId: number; nome: string; dia: string; procedimento: string; valor: number; grupo: GrupoEntrada }>
+    Array<{ clienteId: number; nome: string; dia: string; procedimento: string; valor: number; servico: boolean; grupo: GrupoEntrada }>
   >(Prisma.sql`
     WITH compras AS (
       SELECT v."clienteId" AS "clienteId",
              to_char((v."data" AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD') AS "dia",
              COALESCE(ps."nome", vi."descricao") AS "procedimento",
              vi."valorTotal"::float8 AS "valor",
+             (vi."tipo" = 'SERVICO') AS "servico",
              v."data" AS "quando",
              vi."id" AS "itemId"
       FROM "VendaItem" vi
       JOIN "Venda" v ON v."id" = vi."vendaId"
       LEFT JOIN "ProcedimentoServico" ps ON ps."id" = vi."procedimentoServicoId"
-      WHERE vi."tipo" = 'SERVICO'
+      WHERE vi."tipo" IN ('SERVICO', 'PRODUTO', 'KIT')
         AND vi."valorTotal" > 0
         AND v."situacao" = 'ATIVA'
         AND v."statusPagamento" = 'Pago'
@@ -208,7 +244,7 @@ export async function buscarComprasPagas(): Promise<CompraServico[]> {
       LEFT JOIN "CampanhaMarketing" cm ON cm."id" = c."campanhaAquisicaoId"
       WHERE c."id" IN (SELECT DISTINCT "clienteId" FROM compras)
     )
-    SELECT co."clienteId", g."nome", co."dia", co."procedimento", co."valor", g."grupo"
+    SELECT co."clienteId", g."nome", co."dia", co."procedimento", co."valor", co."servico", g."grupo"
     FROM compras co
     JOIN grupos g ON g."id" = co."clienteId"
     ORDER BY co."quando" ASC, co."itemId" ASC

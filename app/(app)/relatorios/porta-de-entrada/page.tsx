@@ -181,14 +181,34 @@ export default async function PortaDeEntradaPage({ searchParams }: { searchParam
       {r.portas.length > 0 ? (
         <section className={cartao}>
           <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">Por onde as clientes entraram</p>
-          <ul className="mt-3 space-y-1.5">
+          <p className="mt-1 text-xs text-slate-500">
+            Para cada primeiro procedimento: de onde vieram e quanto essas clientes já pagaram até hoje (serviços e
+            produtos). Quem fez dois procedimentos no primeiro dia aparece nos dois.
+          </p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {r.portas.map((porta) => (
-              <li key={porta.procedimento} className="flex justify-between gap-3 text-sm text-slate-700 dark:text-slate-300">
-                <span className="truncate">{porta.procedimento}</span>
-                <strong>{pessoas(porta.clientes)}</strong>
-              </li>
+              <div key={porta.procedimento} className="rounded-xl border border-slate-200 p-3 dark:border-white/10">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="min-w-0 text-sm font-bold text-slate-900 dark:text-white">{porta.procedimento}</p>
+                  <p className="shrink-0 text-sm font-bold text-slate-900 dark:text-white">{pessoas(porta.clientes)}</p>
+                </div>
+                <p className="mt-1.5 text-xs leading-5 text-slate-600 dark:text-slate-400">
+                  Google <strong>{porta.porGrupo.google}</strong> · Instagram <strong>{porta.porGrupo.instagram}</strong> ·
+                  Indicação <strong>{porta.porGrupo.indicacao}</strong> · Sem anúncio <strong>{porta.porGrupo.organico}</strong>
+                </p>
+                <div className="mt-2 flex items-end justify-between gap-2 border-t border-slate-100 pt-2 dark:border-white/10">
+                  <div>
+                    <p className="text-[11px] text-slate-500">Gastaram até hoje</p>
+                    <p className="text-sm font-bold text-emerald-700 dark:text-emerald-300">{formatarMoeda(porta.gastoTotal)}</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-[11px] text-slate-500">Média por cliente</p>
+                    <p className="text-sm font-bold text-slate-900 dark:text-white">{formatarMoeda(porta.mediaPorCliente)}</p>
+                  </div>
+                </div>
+              </div>
             ))}
-          </ul>
+          </div>
         </section>
       ) : null}
     </div>
