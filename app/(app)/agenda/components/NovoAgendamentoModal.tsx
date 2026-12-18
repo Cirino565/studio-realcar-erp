@@ -1,7 +1,7 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
@@ -37,6 +37,8 @@ import type { ProcedimentoExtraAgenda } from "@/lib/procedimentos-extras";
 import type { NovoHorarioPayload } from "./AgendaCalendar";
 import type { RemarcacaoPendente } from "@/lib/remarcacao";
 import IndicadaPorPicker from "@/components/clientes/IndicadaPorPicker";
+import { clientesAgendaPorIds } from "@/actions/clientes-agenda.actions";
+import { useBuscaClientes } from "./useBuscaClientes";
 import { mensagemErroAcao } from "@/lib/erro-acao";
 import { areaDaProfissional } from "@/lib/area-cliente";
 import { textoSinalPadrao } from "@/lib/sinal-texto";
@@ -558,10 +560,47 @@ export default function NovoAgendamentoModal({
     disponibilidadeVersao,
   ]);
 
+  // Clientes ja vistas nesta tela (as da agenda do dia + as buscadas).
+  const [clientesBuscadas, setClientesBuscadas] = useState<Cliente[]>([]);
+  const clientesConhecidas = useMemo(() => {
+    const porId = new Map<number, Cliente>();
+    for (const cliente of clientes) porId.set(cliente.id, cliente);
+    for (const cliente of clientesBuscadas) porId.set(cliente.id, cliente);
+    return porId;
+  }, [clientes, clientesBuscadas]);
+  const guardarClientes = useCallback((lista: Cliente[]) => {
+    if (lista.length === 0) return;
+    setClientesBuscadas((atual) => {
+      const porId = new Map(atual.map((cliente) => [cliente.id, cliente]));
+      for (const cliente of lista) porId.set(cliente.id, cliente);
+      return Array.from(porId.values()).slice(-200);
+    });
+  }, []);
+
+  // Cliente que veio pronta (remarcar, proximo horario...) e nao esta na
+  // agenda do dia: busca so ela.
+  const clienteInicialId = open && initialPayload?.clienteId ? Number(initialPayload.clienteId) : 0;
+  useEffect(() => {
+    if (!clienteInicialId || clientesConhecidas.has(clienteInicialId)) return;
+    let ativo = true;
+    clientesAgendaPorIds([clienteInicialId])
+      .then((lista) => {
+        if (!ativo || lista.length === 0) return;
+        guardarClientes(lista);
+        const cliente = lista[0];
+        setAreaEstetica(Boolean(cliente.areaEstetica));
+        setAreaCilios(Boolean(cliente.areaCilios));
+      })
+      .catch(() => undefined);
+    return () => {
+      ativo = false;
+    };
+  }, [clienteInicialId, clientesConhecidas, guardarClientes]);
+
   const clienteSelecionado = useMemo(() => {
     if (!clienteId) return null;
-    return clientes.find((cliente) => String(cliente.id) === String(clienteId)) || null;
-  }, [clienteId, clientes]);
+    return clientesConhecidas.get(Number(clienteId)) || null;
+  }, [clienteId, clientesConhecidas]);
 
   // A cliente escolhida tinha desmarcado e estava "Para remarcar"? (o que tem
   // sinal guardado vem primeiro).
@@ -580,36 +619,8 @@ export default function NovoAgendamentoModal({
       usarSinalGuardado,
   );
 
-  const clientesFiltrados = useMemo(() => {
-    const query = normalizarTexto(buscaCliente);
-    const digits = onlyDigits(buscaCliente);
-
-    if (query.length < 2 && digits.length < 2) {
-      return [];
-    }
-
-    const buscarPorNome = query.length >= 2;
-    const buscarPorTelefone = digits.length >= 2;
-
-    return clientes
-      .filter((cliente) => {
-        const nomeCorresponde =
-          buscarPorNome && normalizarTexto(cliente.nome).includes(query);
-        const telefoneCorresponde =
-          buscarPorTelefone &&
-          (onlyDigits(cliente.telefone).includes(digits) ||
-            onlyDigits(cliente.whatsapp || "").includes(digits));
-
-        return nomeCorresponde || telefoneCorresponde;
-      })
-      .sort((a, b) =>
-        a.nome.localeCompare(b.nome, "pt-BR", {
-          sensitivity: "base",
-          numeric: true,
-        }),
-      )
-      .slice(0, 8);
-  }, [buscaCliente, clientes]);
+  // A busca e feita no servidor (a Agenda nao carrega mais todas as clientes).
+  const { resultados: clientesFiltrados, carregando: buscandoClientes } = useBuscaClientes(buscaCliente, 2);
 
   const servicosFiltrados = useMemo(() => {
     const query = normalizarTexto(buscaServico);
@@ -775,6 +786,7 @@ export default function NovoAgendamentoModal({
   }
 
   function selecionarCliente(cliente: Cliente) {
+    guardarClientes([cliente]);
     setClienteId(String(cliente.id));
     setTipoCliente("existente");
     setBuscaCliente("");
@@ -1691,7 +1703,9 @@ export default function NovoAgendamentoModal({
                 {(normalizarTexto(buscaCliente).length >= 2 ||
                   onlyDigits(buscaCliente).length >= 2) ? (
                   <div className="absolute left-0 right-0 top-full z-20 mt-1 overflow-hidden rounded-md border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
-                    {clientesFiltrados.length > 0 ? (
+                    {buscandoClientes && clientesFiltrados.length === 0 ? (
+                      <p className="p-3 text-center text-xs text-slate-500">Buscando...</p>
+                    ) : clientesFiltrados.length > 0 ? (
                       <>
                         {clientesFiltrados.map((cliente) => (
                           <button

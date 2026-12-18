@@ -2,26 +2,39 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { CalendarDays, Clock3, Plus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { produtosEKitsDaAgenda } from "@/actions/finalizar-agenda.actions";
+
+// As janelas grandes (detalhes, novo horario, finalizar...) nao vem junto com
+// a Agenda: carregam logo depois que ela aparece na tela, sem atrasar a abertura.
+const carregarDetalhes = () => import("./AppointmentDetailsModal");
+const carregarNovo = () => import("./NovoAgendamentoModal");
+const carregarFinalizar = () => import("./FinalizarAtendimentoModal");
+const carregarMensagem = () => import("./AppointmentMessageModal");
+const carregarHorariosLivres = () => import("./HorariosLivresModal");
+const AppointmentDetailsModal = dynamic(carregarDetalhes, { ssr: false });
+const NovoAgendamentoModal = dynamic(carregarNovo, { ssr: false });
+const FinalizarAtendimentoModal = dynamic(carregarFinalizar, { ssr: false });
+const AppointmentMessageModal = dynamic(carregarMensagem, { ssr: false });
+const HorariosLivresModal = dynamic(carregarHorariosLivres, { ssr: false });
 import type { KitVendaOption, ProdutoVendaOption } from "@/lib/vendas.types";
 
 import AgendaCalendar, { type NovoHorarioPayload } from "./AgendaCalendar";
 import AgendaSearch from "./AgendaSearch";
-import AppointmentDetailsModal, {
-  type AppointmentDetails,
-  type ClienteAtendimentoDetalhes,
+import type {
+  AppointmentDetails,
+  ClienteAtendimentoDetalhes,
 } from "./AppointmentDetailsModal";
-import AppointmentMessageModal from "./AppointmentMessageModal";
-import FinalizarAtendimentoModal, {
-  type AtendimentoFinalizadoPayload,
-  type FormaPagamentoFinalizacao,
-  type PacoteAbertoFinalizacao,
+import type {
+  AtendimentoFinalizadoPayload,
+  FormaPagamentoFinalizacao,
+  PacoteAbertoFinalizacao,
 } from "./FinalizarAtendimentoModal";
-import NovoAgendamentoModal from "./NovoAgendamentoModal";
 import ParaRemarcarPainel from "./ParaRemarcarPainel";
-import HorariosLivresModal, { type HorarioLivreParaAgendar } from "./HorariosLivresModal";
+import type { HorarioLivreParaAgendar } from "./HorariosLivresModal";
 import PreReservasPainel from "./PreReservasPainel";
 import ProximoHorarioEscolha, { type TipoProximoHorario } from "./ProximoHorarioEscolha";
 import type { PreReservasDaAgenda } from "@/lib/pre-reserva-lista";
@@ -115,8 +128,9 @@ type Props = {
   profissionais: ProfissionalAgenda[];
   origensCliente: OrigemClienteAgenda[];
   servicos: ServicoAgenda[];
-  produtos: ProdutoVendaOption[];
-  kits: KitVendaOption[];
+  /** Nao vem mais com a pagina: carrega ao tocar em Finalizar. */
+  produtos?: ProdutoVendaOption[];
+  kits?: KitVendaOption[];
   formasPagamento: FormaPagamentoFinalizacao[];
   pacotesAbertos: PacoteAbertoFinalizacao[];
   presentesAniversario?: PresenteAniversarioAviso[];
@@ -306,8 +320,8 @@ export default function AgendaClient({
   profissionais,
   origensCliente,
   servicos,
-  produtos,
-  kits,
+  produtos: produtosIniciais,
+  kits: kitsIniciais,
   formasPagamento,
   pacotesAbertos,
   presentesAniversario = [],
@@ -402,6 +416,54 @@ export default function AgendaClient({
 
   const [finishAppointment, setFinishAppointment] =
     useState<AgendamentoAgenda | null>(null);
+
+  // Produtos e kits: so quando alguem abre "Finalizar" (uma vez por tela).
+  const [produtosEKits, setProdutosEKits] = useState<{
+    produtos: ProdutoVendaOption[];
+    kits: KitVendaOption[];
+  } | null>(produtosIniciais && kitsIniciais ? { produtos: produtosIniciais, kits: kitsIniciais } : null);
+  const precisaProdutos = Boolean(finishAppointment) && !produtosEKits;
+  useEffect(() => {
+    if (!precisaProdutos) return;
+    let ativo = true;
+    produtosEKitsDaAgenda()
+      .then((resultado) => {
+        if (ativo) setProdutosEKits(resultado as { produtos: ProdutoVendaOption[]; kits: KitVendaOption[] });
+      })
+      .catch(() => undefined);
+    return () => {
+      ativo = false;
+    };
+  }, [precisaProdutos]);
+  // As janelas carregam logo apos a Agenda aparecer (detalhes primeiro).
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void carregarDetalhes()
+        .then(() => Promise.all([carregarNovo(), carregarFinalizar(), carregarMensagem(), carregarHorariosLivres()]))
+        .catch(() => undefined);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // Ja deixa pronto quando o celular estiver parado (o Finalizar abre cheio).
+  useEffect(() => {
+    if (produtosEKits) return;
+    const pedir = () => {
+      produtosEKitsDaAgenda()
+        .then((resultado) => setProdutosEKits((atual) => atual ?? (resultado as { produtos: ProdutoVendaOption[]; kits: KitVendaOption[] })))
+        .catch(() => undefined);
+    };
+    const temIdle = typeof window !== "undefined" && "requestIdleCallback" in window;
+    const id = temIdle
+      ? (window as Window & { requestIdleCallback: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback(pedir, { timeout: 8000 })
+      : window.setTimeout(pedir, 4000);
+    return () => {
+      if (temIdle) (window as Window & { cancelIdleCallback: (id: number) => void }).cancelIdleCallback(id);
+      else window.clearTimeout(id);
+    };
+    // so uma vez, ao abrir a Agenda
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const profissionaisVisiveis = useMemo(() => {
     if (profissionalFiltro === "todas") {
@@ -930,8 +992,8 @@ export default function AgendaClient({
         open={Boolean(finishAppointment)}
         appointment={finishAppointment}
         servicos={servicos}
-        produtos={produtos}
-        kits={kits}
+        produtos={produtosEKits?.produtos ?? []}
+        kits={produtosEKits?.kits ?? []}
         formasPagamento={formasPagamento}
         pacotesAbertos={pacotesAbertos}
         podeAutorizarEstoqueNegativo={podeAutorizarEstoqueNegativo}

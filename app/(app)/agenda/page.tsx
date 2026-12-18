@@ -173,6 +173,8 @@ export default async function AgendaPage({ searchParams }: AgendaPageProps) {
       include: {
         cliente: {
           select: {
+            areaEstetica: true,
+            areaCilios: true,
             id: true,
             nome: true,
             telefone: true,
@@ -248,8 +250,10 @@ export default async function AgendaPage({ searchParams }: AgendaPageProps) {
     configuracaoClinica,
     pacotesAbertos,
   ] = await Promise.all([
+    // Nao carrega mais todas as clientes (a busca vai ao servidor quando a
+    // pessoa digita). So a cliente pedida no endereco, se houver.
     prisma.cliente.findMany({
-      orderBy: { nome: "asc" },
+      where: { id: Number(clienteIdParam) > 0 ? Number(clienteIdParam) : -1 },
       select: {
         id: true,
         nome: true,
@@ -296,44 +300,9 @@ export default async function AgendaPage({ searchParams }: AgendaPageProps) {
       },
     }),
 
-    prisma.produto.findMany({
-      where: { status: "Ativo" },
-      orderBy: [{ nome: "asc" }],
-      select: {
-        id: true,
-        nome: true,
-        categoria: true,
-        unidade: true,
-        quantidade: true,
-        valorCompra: true,
-        valorVenda: true,
-        status: true,
-      },
-    }),
-
-    prisma.kitProduto.findMany({
-      where: { status: "Ativo" },
-      orderBy: { nome: "asc" },
-      include: {
-        itens: {
-          orderBy: [{ ordem: "asc" }, { id: "asc" }],
-          include: {
-            produto: {
-              select: {
-                id: true,
-                nome: true,
-                categoria: true,
-                unidade: true,
-                quantidade: true,
-                valorCompra: true,
-                valorVenda: true,
-                status: true,
-              },
-            },
-          },
-        },
-      },
-    }),
+    // Produtos e kits so carregam quando alguem toca em Finalizar.
+    Promise.resolve(null),
+    Promise.resolve(null),
 
     prisma.formaPagamentoConfig.findMany({
       where: { status: "Ativa" },
@@ -393,13 +362,30 @@ export default async function AgendaPage({ searchParams }: AgendaPageProps) {
 
   const [agendamentos, bloqueios] = await agendaPromessa;
 
+  // Clientes que a tela ja conhece: as da agenda carregada (+ a do endereco).
+  const clientesDaTela = new Map<number, (typeof clientes)[number]>();
+  for (const cliente of clientes) clientesDaTela.set(cliente.id, cliente);
+  for (const agendamento of agendamentos) {
+    const cliente = agendamento.cliente;
+    if (!clientesDaTela.has(cliente.id)) {
+      clientesDaTela.set(cliente.id, {
+        id: cliente.id,
+        nome: cliente.nome,
+        telefone: cliente.telefone,
+        whatsapp: cliente.whatsapp,
+        areaEstetica: cliente.areaEstetica,
+        areaCilios: cliente.areaCilios,
+      });
+    }
+  }
+
   // Etiqueta "1a vez" para quem nunca foi atendida antes.
   const primeiraVez = await marcarPrimeiraVez(agendamentos);
 
   return (
     <div className="w-full max-w-full overflow-x-hidden pb-0">
       <AgendaClient
-        clientes={clientes}
+        clientes={Array.from(clientesDaTela.values())}
         agendamentos={agendamentos.map((agendamento) => ({
           ...agendamento,
           primeiraVez: primeiraVez.has(agendamento.id),
@@ -427,8 +413,6 @@ export default async function AgendaPage({ searchParams }: AgendaPageProps) {
         profissionais={profissionais}
         origensCliente={origensCliente}
         servicos={servicos}
-        produtos={produtos}
-        kits={kits}
         formasPagamento={formasPagamento}
         remarcacoesPendentes={remarcacoesPendentes}
         preReservas={preReservas}

@@ -21,6 +21,7 @@ import {
   type HistoricoVisitasCliente,
   type ResultadoBuscaAgendamentoAgenda,
 } from "@/actions/agendamento.actions";
+import { buscarClientesAgenda } from "@/actions/clientes-agenda.actions";
 
 type ClienteBusca = {
   id: number;
@@ -30,7 +31,8 @@ type ClienteBusca = {
 };
 
 type Props = {
-  clientes: ClienteBusca[];
+  /** Nao e mais usado: a busca vai ao servidor. */
+  clientes?: ClienteBusca[];
   onSelect: (
     resultado: ResultadoBuscaAgendamentoAgenda,
   ) => void;
@@ -169,7 +171,6 @@ function HistoricoVisitasLista({
 }
 
 export default function AgendaSearch({
-  clientes,
   onSelect,
 }: Props) {
   const [busca, setBusca] = useState("");
@@ -247,38 +248,19 @@ export default function AgendaSearch({
       return;
     }
 
-    const encontrados = clientes
-      .filter((cliente) => {
-        const porNome =
-          normalizarBusca(cliente.nome).includes(texto);
-
-        const porTelefone =
-          digitos.length >= 3 &&
-          (
-            somenteDigitos(cliente.telefone).includes(digitos) ||
-            somenteDigitos(cliente.whatsapp).includes(digitos)
-          );
-
-        return porNome || porTelefone;
-      })
-      .slice(0, 8);
-
-    setClientesEncontrados(encontrados);
-
-    if (encontrados.length === 0) {
-      versaoBuscaRef.current += 1;
-      setResultados([]);
-      setCarregando(false);
-      return;
-    }
-
+    // A cliente e procurada no servidor (a Agenda nao carrega mais a lista
+    // inteira de clientes ao abrir).
     const versao = ++versaoBuscaRef.current;
+    setCarregando(true);
 
     const timer = window.setTimeout(async () => {
-      setCarregando(true);
-      setResultados([]);
-
       try {
+        const encontrados = await buscarClientesAgenda(busca, 3);
+        if (versao !== versaoBuscaRef.current) return;
+        setClientesEncontrados(encontrados);
+        setResultados([]);
+        if (encontrados.length === 0) return;
+
         const resposta =
           await buscarAgendamentosAgendaPorClientes(
             encontrados.map((cliente) => cliente.id),
@@ -304,7 +286,7 @@ export default function AgendaSearch({
     }, 250);
 
     return () => window.clearTimeout(timer);
-  }, [busca, clientes]);
+  }, [busca]);
 
   const texto = normalizarBusca(busca);
   const digitos = somenteDigitos(busca);
