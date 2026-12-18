@@ -111,23 +111,28 @@ export async function confirmarSubstituirBlocos(campanhaId: number) {
   return resultado;
 }
 
-export async function previaAcertoPeloGoogle(campanhaId: number): Promise<PreviaAcerto> {
+export async function previaAcertoPeloGoogle(campanhaId: number, desde?: string): Promise<PreviaAcerto> {
   await exigirPermissoes();
-  return montarPreviaAcerto(Number(campanhaId));
+  return montarPreviaAcerto(Number(campanhaId), desde);
 }
 
-export async function confirmarAcertoPeloGoogle(campanhaId: number, idsCancelar: number[]) {
+export async function confirmarAcertoPeloGoogle(campanhaId: number, idsCancelar: number[], desde?: string) {
   const usuario = await exigirPermissoes();
-  const resultado = await acertarPeloGoogle(Number(campanhaId), Array.isArray(idsCancelar) ? idsCancelar : [], usuario.email);
+  const resultado = await acertarPeloGoogle(
+    Number(campanhaId),
+    Array.isArray(idsCancelar) ? idsCancelar : [],
+    usuario.email,
+    desde,
+  );
   revalidar();
   return resultado;
 }
 
-export async function criarCampanhaAPartirDoGoogle(googleCampanhaId: string) {
+export async function criarCampanhaAPartirDoGoogle(googleCampanhaId: string, desde?: string) {
   const usuario = await exigirPermissoes();
   const id = String(googleCampanhaId || "").trim();
   if (!/^\d{1,20}$/.test(id)) throw new Error("Campanha do Google inválida.");
-  const resultado = await criarCampanhaDoGoogle(id, usuario.email);
+  const resultado = await criarCampanhaDoGoogle(id, usuario.email, desde);
   revalidar();
   return resultado;
 }

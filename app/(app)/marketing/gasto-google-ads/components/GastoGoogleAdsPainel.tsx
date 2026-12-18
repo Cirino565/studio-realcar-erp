@@ -624,15 +624,36 @@ function ComparacaoMesAMes({
 
 /* ------------------------------------------- criar campanha que falta no CRM */
 
+const INICIO_PADRAO = "2026-06-01";
+
+function CampoDesde({ valor, onChange }: { valor: string; onChange: (valor: string) => void }) {
+  return (
+    <label className="mt-2 flex flex-wrap items-center gap-2 text-xs font-semibold">
+      Lançar o gasto a partir de
+      <input
+        type="date"
+        value={valor}
+        onChange={(evento) => onChange(evento.target.value)}
+        className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 dark:border-white/20 dark:bg-slate-900 dark:text-white"
+      />
+      <span className="font-normal text-slate-500 dark:text-slate-400">
+        (antes disso nada é lançado; use uma data mais antiga só se esse gasto nunca entrou no Financeiro)
+      </span>
+    </label>
+  );
+}
+
 function CriarCampanha({ google }: { google: CampanhaGoogle }) {
   const router = useRouter();
   const [pendente, iniciar] = useTransition();
+  const [desde, setDesde] = useState(INICIO_PADRAO);
   const [mensagem, setMensagem] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   return (
     <div className="mt-3 border-t border-slate-200 pt-3 dark:border-white/10">
       <p className="text-xs text-slate-600 dark:text-slate-400">
-        Essa campanha ainda não existe no CRM? Crie já ligada: o gasto de todos os dias dela entra sozinho.
+        Essa campanha ainda não existe no CRM? Crie já ligada: o gasto de cada dia dela entra sozinho.
       </p>
+      <CampoDesde valor={desde} onChange={setDesde} />
       <button
         type="button"
         disabled={pendente}
@@ -640,7 +661,7 @@ function CriarCampanha({ google }: { google: CampanhaGoogle }) {
           iniciar(async () => {
             setMensagem(null);
             try {
-              const r = await criarCampanhaAPartirDoGoogle(google.googleCampanhaId);
+              const r = await criarCampanhaAPartirDoGoogle(google.googleCampanhaId, desde);
               setMensagem({
                 tipo: r.semConta ? "erro" : "ok",
                 texto: r.semConta
@@ -674,13 +695,14 @@ function AcertarPeloGoogle({ campanhaId }: { campanhaId: number }) {
   const [pendente, iniciar] = useTransition();
   const [previa, setPrevia] = useState<PreviaAcerto | null>(null);
   const [marcados, setMarcados] = useState<Set<number>>(new Set());
+  const [desde, setDesde] = useState(INICIO_PADRAO);
   const [mensagem, setMensagem] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
 
   function verPrevia() {
     setMensagem(null);
     iniciar(async () => {
       try {
-        const p = await previaAcertoPeloGoogle(campanhaId);
+        const p = await previaAcertoPeloGoogle(campanhaId, desde);
         setPrevia(p);
         setMarcados(new Set(p.paraCancelar.map((item) => item.id)));
       } catch (erro) {
@@ -694,7 +716,7 @@ function AcertarPeloGoogle({ campanhaId }: { campanhaId: number }) {
     setMensagem(null);
     iniciar(async () => {
       try {
-        const r = await confirmarAcertoPeloGoogle(campanhaId, Array.from(marcados));
+        const r = await confirmarAcertoPeloGoogle(campanhaId, Array.from(marcados), desde);
         setPrevia(null);
         setMensagem({
           tipo: r.semConta ? "erro" : "ok",
@@ -717,9 +739,10 @@ function AcertarPeloGoogle({ campanhaId }: { campanhaId: number }) {
     <div className="rounded-xl border border-violet-200 bg-violet-50 p-3 text-xs text-violet-950 dark:border-violet-400/20 dark:bg-violet-500/10 dark:text-violet-100">
       <p className="font-semibold">Acertar pelo Google</p>
       <p className="mt-1">
-        Deixa o gasto do CRM igual ao do Google, dia por dia, desde o primeiro dia que o Google mandou. O que foi
-        lançado à mão nesse período é cancelado (para não contar duas vezes).
+        Deixa o gasto do CRM igual ao do Google, dia por dia, a partir do dia escolhido. O que foi lançado à mão
+        nesse período é cancelado (para não contar duas vezes).
       </p>
+      {!previa ? <CampoDesde valor={desde} onChange={setDesde} /> : null}
       {!previa ? (
         <button
           type="button"

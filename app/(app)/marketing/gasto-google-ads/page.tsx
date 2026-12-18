@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 
 import { canAccess, requirePagePermission } from "@/lib/auth";
-import { diaDe, somarDias } from "@/lib/gasto-google-ads";
+import { diaDe, INICIO_PADRAO_ACERTO, somarDias } from "@/lib/gasto-google-ads";
 import { prisma } from "@/lib/prisma";
 
 import GastoGoogleAdsPainel, {
@@ -133,8 +133,9 @@ export default async function GastoGoogleAdsPage() {
 
   // CRM x Google, mes a mes, por campanha do Google (desde o 1o dia recebido).
   const [diasGoogle, saidasLigadas] = await Promise.all([
+    // Compara a partir de 01/06/2026 (o mesmo comeco do acerto).
     prisma.gastoGoogleAdsDia.findMany({
-      where: { custo: { gt: 0 } },
+      where: { custo: { gt: 0 }, data: { gte: INICIO_PADRAO_ACERTO } },
       select: { googleCampanhaId: true, data: true, custo: true },
     }),
     prisma.lancamento.findMany({

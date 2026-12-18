@@ -565,6 +565,17 @@ export async function substituirBlocosManuais(campanhaId: number, usuario: strin
 
 /* ---------------------------------- acertar o gasto pelo que o Google mostra */
 
+/**
+ * Por padrao, o acerto e a criacao de campanha so mexem do dia 01/06/2026 em
+ * diante (antes disso o gasto pode ja estar no Financeiro de outro jeito, como
+ * a fatura do cartao). Da para escolher outro dia na tela.
+ */
+export const INICIO_PADRAO_ACERTO = "2026-06-01";
+
+function inicioEscolhido(desde: string | undefined) {
+  return diaValido(desde) ? desde : INICIO_PADRAO_ACERTO;
+}
+
 export type LancamentoParaCancelar = {
   id: number;
   data: string;
@@ -592,7 +603,7 @@ export type PreviaAcerto = {
  * nesse periodo (e as partes de blocos redistribuidos) sao listados para
  * cancelar, para nao somar duas vezes.
  */
-export async function montarPreviaAcerto(campanhaId: number): Promise<PreviaAcerto> {
+export async function montarPreviaAcerto(campanhaId: number, desde?: string): Promise<PreviaAcerto> {
   const campanha = await prisma.campanhaMarketing.findUnique({
     where: { id: campanhaId },
     select: { id: true, nome: true, googleAdsCampanhaId: true },
@@ -601,12 +612,13 @@ export async function montarPreviaAcerto(campanhaId: number): Promise<PreviaAcer
   if (!campanha.googleAdsCampanhaId) throw new Error("Ligue esta campanha ao Google Ads antes.");
 
   const fim = diaDe();
+  const aPartir = inicioEscolhido(desde);
   const primeiro = await prisma.gastoGoogleAdsDia.findFirst({
-    where: { googleCampanhaId: campanha.googleAdsCampanhaId, custo: { gt: 0 } },
+    where: { googleCampanhaId: campanha.googleAdsCampanhaId, custo: { gt: 0 }, data: { gte: aPartir } },
     orderBy: { data: "asc" },
     select: { data: true },
   });
-  if (!primeiro) throw new Error("O Google ainda não mandou gasto desta campanha.");
+  if (!primeiro) throw new Error("O Google não mandou gasto desta campanha a partir do dia escolhido.");
   const inicio = primeiro.data;
 
   const [diasGoogle, saidas] = await Promise.all([
@@ -657,8 +669,13 @@ export async function montarPreviaAcerto(campanhaId: number): Promise<PreviaAcer
  * passa o gasto automatico a valer desde o primeiro dia do Google e lanca os
  * dias que faltam. Nunca duplica: cada dia tem uma chave unica.
  */
-export async function acertarPeloGoogle(campanhaId: number, idsCancelar: number[], usuario: string) {
-  const previa = await montarPreviaAcerto(campanhaId);
+export async function acertarPeloGoogle(
+  campanhaId: number,
+  idsCancelar: number[],
+  usuario: string,
+  desde?: string,
+) {
+  const previa = await montarPreviaAcerto(campanhaId, desde);
   const permitidos = new Set(previa.paraCancelar.map((item) => item.id));
   const ids = Array.from(new Set(idsCancelar.map(Number))).filter((id) => permitidos.has(id));
   const hoje = diaFormatado(diaDe());
@@ -715,16 +732,17 @@ export async function acertarPeloGoogle(campanhaId: number, idsCancelar: number[
 }
 
 /** Cria no CRM uma campanha do Google que ainda nao existe la, ja ligada. */
-export async function criarCampanhaDoGoogle(googleCampanhaId: string, usuario: string) {
+export async function criarCampanhaDoGoogle(googleCampanhaId: string, usuario: string, desde?: string) {
   const ja = await prisma.campanhaMarketing.findUnique({
     where: { googleAdsCampanhaId: googleCampanhaId },
     select: { id: true, nome: true },
   });
   if (ja) throw new Error(`Esta campanha do Google já está ligada a "${ja.nome}".`);
 
+  const aPartir = inicioEscolhido(desde);
   const [primeiro, ultimo] = await Promise.all([
     prisma.gastoGoogleAdsDia.findFirst({
-      where: { googleCampanhaId, custo: { gt: 0 } },
+      where: { googleCampanhaId, custo: { gt: 0 }, data: { gte: aPartir } },
       orderBy: { data: "asc" },
       select: { data: true, campanhaNome: true },
     }),
@@ -734,7 +752,9 @@ export async function criarCampanhaDoGoogle(googleCampanhaId: string, usuario: s
       select: { data: true, campanhaNome: true },
     }),
   ]);
-  if (!primeiro || !ultimo) throw new Error("O Google ainda não mandou gasto desta campanha.");
+  if (!ultimo) throw new Error("O Google ainda não mandou gasto desta campanha.");
+  // Sem gasto depois do dia escolhido: cria ligada, sem lancar nada antigo.
+  const inicioGasto = primeiro?.data ?? aPartir;
 
   // Gastou nos ultimos 7 dias = ativa; senao, finalizada.
   const ativa = ultimo.data >= somarDias(diaDe(), -7);
@@ -743,10 +763,10 @@ export async function criarCampanhaDoGoogle(googleCampanhaId: string, usuario: s
       nome: ultimo.campanhaNome.slice(0, 200),
       canal: "Google Ads",
       status: ativa ? "Ativa" : "Finalizada",
-      inicio: dataDoDia(primeiro.data),
+      inicio: dataDoDia(inicioGasto),
       fim: ativa ? null : dataDoDia(ultimo.data),
       googleAdsCampanhaId: googleCampanhaId,
-      gastoAutomaticoDesde: primeiro.data,
+      gastoAutomaticoDesde: inicioGasto,
       observacoes: "Criada a partir do gasto enviado pelo Google Ads.",
     },
     select: { id: true, nome: true },
@@ -758,7 +778,7 @@ export async function criarCampanhaDoGoogle(googleCampanhaId: string, usuario: s
       entidade: "CampanhaMarketing",
       entidadeId: String(campanha.id),
       usuario,
-      detalhes: `${campanha.nome} (Google ${googleCampanhaId}), gasto automático desde ${primeiro.data}.`,
+      detalhes: `${campanha.nome} (Google ${googleCampanhaId}), gasto automático desde ${inicioGasto}.`,
     },
   });
   const resultado = await aplicarGastoAutomatico(campanha.id);
