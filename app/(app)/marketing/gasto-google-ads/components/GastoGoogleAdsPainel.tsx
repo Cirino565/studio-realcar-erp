@@ -164,7 +164,14 @@ export default function GastoGoogleAdsPainel({
           <div className="mt-4 space-y-4">
             {campanhasGoogle.map((google) => (
               <CartaoCampanhaGoogle
-                key={google.googleCampanhaId}
+                // Muda a chave quando a ligacao muda: o cartao recomeca com a
+                // campanha certa escolhida (antes ficava "Nao ligar" depois de criar).
+                key={`${google.googleCampanhaId}:${
+                  campanhasSistema.find((item) => item.googleAdsCampanhaId === google.googleCampanhaId)?.id ?? ""
+                }:${
+                  campanhasSistema.find((item) => item.googleAdsCampanhaId === google.googleCampanhaId)
+                    ?.gastoAutomaticoDesde ?? ""
+                }`}
                 google={google}
                 campanhasSistema={campanhasSistema}
                 hoje={hoje}
