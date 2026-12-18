@@ -109,6 +109,7 @@ import {
   etiquetaDaCampanha,
   SITUACOES_FILTRO,
   type SituacaoFiltro,
+  type TomDaEtiqueta,
 } from "../campanhas-resumo";
 
 type Props = {
@@ -2686,16 +2687,16 @@ function CampanhasView({
           <thead className="border-b border-white/[0.10] bg-white/[0.045] text-xs uppercase tracking-[0.18em] text-slate-500">
             <tr>
               <th className="px-5 py-4">Campanha</th>
-              <th className="px-5 py-4">Clientes</th>
+              <th className="px-5 py-4">Clientes pagas</th>
               <th className="px-5 py-4">Leads</th>
               <th className="px-5 py-4">Custo real</th>
-              <th className="px-5 py-4">Custo por cliente</th>
+              <th className="px-5 py-4">Anúncio por cliente paga</th>
               <th className="px-5 py-4">Custo por lead</th>
               <th className="px-5 py-4">Receita de serviço</th>
               <th className="px-5 py-4">Receita de produto</th>
               <th className="px-5 py-4">Receita total</th>
               <th className="px-5 py-4">Taxas</th>
-              <th className="px-5 py-4">Resultado</th>
+              <th className="px-5 py-4">Sobrou</th>
               <th className="px-5 py-4">Retorno só serviço</th>
               <th className="px-5 py-4">Retorno com tudo</th>
               <th className="px-5 py-4 text-right">Ações</th>
@@ -2719,8 +2720,9 @@ function CampanhasView({
                   </td>
                   <td className="px-5 py-4">
                     {m.clientes}
+                    {m.agendadas > 0 ? <p className="mt-1 text-[11px] text-sky-300">+{m.agendadas} agendada{m.agendadas === 1 ? "" : "s"}</p> : null}
                     {m.clientesPorIndicacao > 0 ? (
-                      <p className="mt-1 text-[11px] text-slate-500">{m.clientesPorIndicacao} por indicação</p>
+                      <p className="mt-1 text-[11px] text-slate-500" title="Não entram no custo por cliente">+{m.clientesPorIndicacao} por indicação</p>
                     ) : null}
                     {m.clientesSoPagina > 0 ? (
                       <p className="mt-1 text-[11px] text-slate-500" title="Caíram na página da campanha mas vieram de outra origem (Direto, Orgânico, Instagram, Perfil da Empresa). Não entram nos números da campanha paga.">
@@ -2756,7 +2758,10 @@ function CampanhasView({
                     </button>
                   </td>
                   <td className="px-5 py-4">{formatarMoeda(m.taxasPagamento)}</td>
-                  <td className={`px-5 py-4 font-semibold ${m.resultado >= 0 ? "text-emerald-600" : "text-rose-600"}`}>{formatarMoeda(m.resultado)}</td>
+                  <td className={`px-5 py-4 font-semibold ${COR_DO_RESULTADO[etiqueta.tom]}`} title="Depois do anúncio, taxas e custo dos atendimentos">
+                    {formatarMoeda(m.resultado)}
+                    {m.custoAtendimentos > 0 ? <p className="mt-1 text-[11px] font-normal text-slate-500">custo atend. {formatarMoeda(m.custoAtendimentos)}</p> : null}
+                  </td>
                   <td className="px-5 py-4">
                     {m.roasServico === null ? (
                       <span className="text-slate-500">Sem custo</span>
@@ -2896,14 +2901,17 @@ function CartaoCampanha({ campanha, m, gasto30, podeGerenciar, disabled, onEdita
   const escala = Math.max(m.receitaBruta, m.custoReal);
   const parteServico = m.receitaBruta > 0 ? (m.receitaServico / m.receitaBruta) * 100 : 0;
   // Responde: o anuncio se paga so com o servico? Precisa do produto? Nem assim?
+  // Ja conta o custo dos atendimentos: so diz que paga se sobrar de verdade.
   const veredicto =
     m.custoReal <= 0
       ? null
-      : m.roasServico !== null && m.roasServico >= 1
-        ? { texto: "O serviço sozinho já paga o anúncio", classe: "text-emerald-600" }
+      : etiqueta.tom === "bom"
+        ? m.roasServico !== null && m.roasServico >= 1
+          ? { texto: "O serviço sozinho já paga o anúncio e sobra", classe: "text-emerald-600" }
+          : { texto: "Só sobra dinheiro com a venda de produto", classe: "text-amber-600" }
         : m.roas !== null && m.roas >= 1
-          ? { texto: "O anúncio só se paga com a venda de produto", classe: "text-amber-600" }
-          : { texto: "Nem com o produto o anúncio se paga ainda", classe: "text-rose-600" };
+          ? { texto: "Paga o anúncio, mas quase não sobra depois do custo dos atendimentos", classe: "text-amber-600" }
+          : { texto: "O que entrou não paga nem o anúncio", classe: "text-rose-600" };
   const largura = (valor: number) => (escala > 0 && valor > 0 ? Math.max(3, Math.round((valor / escala) * 100)) : 0);
   // Cores direto no estilo para o tema nao alterar o verde/amarelo.
   const corDaSituacao =
@@ -2924,8 +2932,9 @@ function CartaoCampanha({ campanha, m, gasto30, podeGerenciar, disabled, onEdita
 
       <div className="flex items-end justify-between gap-3">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">Resultado no período</p>
-          <p className={`mt-1 text-3xl font-bold tracking-tight ${m.resultado >= 0 ? "text-emerald-600" : "text-rose-600"}`}>{formatarMoeda(m.resultado)}</p>
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">Sobrou no período</p>
+          <p className={`mt-1 text-3xl font-bold tracking-tight ${COR_DO_RESULTADO[etiqueta.tom]}`}>{formatarMoeda(m.resultado)}</p>
+          <p className="mt-0.5 text-[11px] text-slate-500">depois do anúncio, taxas e custo dos atendimentos</p>
         </div>
         <div className="text-right">
           {m.roas === null ? (
@@ -2988,15 +2997,24 @@ function CartaoCampanha({ campanha, m, gasto30, podeGerenciar, disabled, onEdita
             {" = "}Custo real <strong className="text-rose-200">{formatarMoeda(m.custoReal)}</strong>
           </p>
         ) : null}
+        {m.custoAtendimentos > 0 ? (
+          <p className="pl-[60px] text-xs text-slate-500" title="Custo por atendimento de cada procedimento (Configurações > Serviços) + custo dos produtos vendidos">
+            Custo dos atendimentos (material, tempo e produtos) <strong className="text-rose-200">{formatarMoeda(m.custoAtendimentos)}</strong>
+          </p>
+        ) : null}
         {veredicto ? <p className={`pl-[60px] text-xs font-semibold ${veredicto.classe}`}>{veredicto.texto}</p> : null}
       </div>
 
       <div className="grid grid-cols-2 gap-x-3 gap-y-4 border-t border-white/[0.08] pt-4 sm:grid-cols-4">
         <div>
           <p className="text-base font-semibold text-white">{m.clientes}</p>
-          <p className="text-[11px] text-slate-500">
-            Clientes{m.clientesPorIndicacao > 0 ? ` (${m.clientesPorIndicacao} por indicação)` : ""}
-          </p>
+          <p className="text-[11px] text-slate-500">Clientes atendidas e pagas</p>
+          {m.agendadas > 0 ? <p className="mt-0.5 text-[11px] text-sky-300">+{m.agendadas} agendada{m.agendadas === 1 ? "" : "s"}</p> : null}
+          {m.clientesPorIndicacao > 0 ? (
+            <p className="mt-0.5 text-[11px] text-slate-500" title="Indicadas por clientes do anúncio: não entram no custo por cliente">
+              +{m.clientesPorIndicacao} por indicação
+            </p>
+          ) : null}
         </div>
         <div>
           <p className="text-base font-semibold text-white">{m.leads}</p>
@@ -3004,7 +3022,7 @@ function CartaoCampanha({ campanha, m, gasto30, podeGerenciar, disabled, onEdita
         </div>
         <div>
           <p className="text-base font-semibold text-white">{custoCliente === null ? "—" : formatarMoeda(custoCliente)}</p>
-          <p className="text-[11px] text-slate-500">Custo por cliente</p>
+          <p className="text-[11px] text-slate-500">Anúncio por cliente paga</p>
         </div>
         <div>
           <p className="text-base font-semibold text-white">{custoLead === null ? "—" : formatarMoeda(custoLead)}</p>
@@ -3059,6 +3077,13 @@ function CartaoCampanha({ campanha, m, gasto30, podeGerenciar, disabled, onEdita
     </article>
   );
 }
+
+const COR_DO_RESULTADO: Record<TomDaEtiqueta, string> = {
+  bom: "text-emerald-600",
+  atencao: "text-amber-600",
+  ruim: "text-rose-600",
+  neutro: "text-slate-400",
+};
 
 function MenuAcoesCampanha({ disabled, onVincularCliente, onLancarCusto, onVincularReceita, onExcluir }: {
   disabled: boolean;

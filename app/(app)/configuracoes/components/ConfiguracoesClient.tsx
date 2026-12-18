@@ -745,7 +745,7 @@ function ServicoCardEditor({
 
         <label className="space-y-1.5">
           <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            Custo direto padrão
+            Custo por atendimento (material e tempo)
           </span>
           <div className="flex h-11 items-center overflow-hidden rounded-2xl border border-white/[0.10] bg-white/[0.06]">
             <span className="border-r border-white/[0.10] px-3 text-sm font-semibold text-slate-300">
@@ -1012,10 +1012,11 @@ function ServicosList({ items, procedimentosInteresse, usos, filtro = "" }: Serv
 
         <div className="flex h-11 items-center overflow-hidden rounded-2xl border border-white/[0.10] bg-white/[0.06]">
           <span className="border-r border-white/[0.10] px-3 text-sm font-semibold text-slate-300">
-            Custo R$
+            Custo/atend. R$
           </span>
           <input
             value={custo}
+            title="Custo por atendimento: material e tempo (ex.: 40,00 na limpeza)"
             onChange={(event) =>
               setCusto(formatCurrencyInput(event.target.value))
             }

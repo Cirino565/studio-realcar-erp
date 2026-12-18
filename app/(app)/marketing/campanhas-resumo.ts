@@ -16,10 +16,11 @@ export const SITUACOES_FILTRO: {
   { valor: "Todas", rotulo: "Todas", titulo: "Campanhas cadastradas", frase: "todas as campanhas" },
 ];
 
-export type TomDaEtiqueta = "bom" | "ruim" | "neutro";
+export type TomDaEtiqueta = "bom" | "atencao" | "ruim" | "neutro";
 
 export const CLASSE_DA_ETIQUETA: Record<TomDaEtiqueta, string> = {
   bom: "border-emerald-300/15 bg-emerald-400/10 text-emerald-100",
+  atencao: "border-amber-300/20 bg-amber-400/10 text-amber-200",
   ruim: "border-rose-300/15 bg-rose-400/10 text-rose-200",
   neutro: "border-white/[0.10] bg-white/[0.06] text-slate-300",
 };
@@ -32,8 +33,14 @@ export function etiquetaDaCampanha(m: MetricasPeriodo): {
   if (m.custoReal > 0 && m.receitaBruta === 0 && m.clientes === 0) {
     return { texto: "Gastou e ainda sem vendas", tom: "ruim" };
   }
-  if (m.resultado > 0) return { texto: "Dando lucro", tom: "bom" };
-  if (m.resultado < 0) return { texto: "No prejuízo", tom: "ruim" };
+  // Verde so quando sobra dinheiro de verdade depois do anuncio e do custo
+  // dos atendimentos. Perto de zero (ate R$ 50 ou 5% do gasto) = empatando.
+  if (m.custoReal > 0 || m.receitaBruta > 0) {
+    const folga = Math.max(50, m.custoReal * 0.05);
+    if (m.resultado > folga) return { texto: "Dando lucro", tom: "bom" };
+    if (m.resultado < -folga) return { texto: "Dando prejuízo", tom: "ruim" };
+    return { texto: "Empatando", tom: "atencao" };
+  }
   if (m.custoReal === 0 && m.receitaBruta === 0 && m.leads === 0 && m.clientes === 0) {
     return { texto: "Sem movimento no período", tom: "neutro" };
   }

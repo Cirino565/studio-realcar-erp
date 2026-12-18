@@ -15,6 +15,9 @@ export type VendaCampanhaMovimento = {
   valorLiquido: number | null;
   // false = a pessoa so caiu na pagina da campanha, sem clique pago.
   cliquePago?: boolean;
+  // Custo do atendimento desta venda: custo por atendimento do procedimento
+  // (material e tempo, em Configuracoes > Servicos) + custo dos produtos.
+  custoAtendimento?: number;
 };
 
 export type LancamentoCampanhaMovimento = {
@@ -42,9 +45,15 @@ export type MovimentosCampanha = {
 export type MetricasPeriodo = {
   leads: number;
   convertidos: number;
+  // Clientes que ja foram atendidas e pagaram no periodo (sem as indicadas).
   clientes: number;
-  // Quantos desses clientes contam por terem sido indicados por cliente de anuncio.
+  // Atendidas e pagas que vieram por indicacao de cliente do anuncio: aparecem
+  // a parte e NAO entram no custo por cliente.
   clientesPorIndicacao: number;
+  // Leads do periodo que marcaram horario e ainda nao foram atendidas.
+  agendadas: number;
+  // Custo dos atendimentos vendidos (material e tempo + produtos).
+  custoAtendimentos: number;
   // So cairam na pagina da campanha (sem clique pago): nao entram nos numeros.
   leadsSoPagina: number;
   clientesSoPagina: number;
@@ -69,6 +78,8 @@ export const METRICAS_PERIODO_VAZIAS: MetricasPeriodo = {
   convertidos: 0,
   clientes: 0,
   clientesPorIndicacao: 0,
+  agendadas: 0,
+  custoAtendimentos: 0,
   leadsSoPagina: 0,
   clientesSoPagina: 0,
   receitaSoPagina: 0,
@@ -197,16 +208,19 @@ export function calcularMetricasPeriodo({
     (cliente) => cliente.cliquePago !== false,
   );
 
-  // Clientes da campanha no periodo: cadastrada pela campanha no periodo OU
-  // que comprou pela campanha no periodo (cliente antiga que voltou pelo
-  // anuncio tambem conta). Cada pessoa conta uma vez so.
+  // Cliente da campanha no periodo = quem ja foi atendida e PAGOU pela
+  // campanha no periodo (cadastro ou horario marcado ainda nao contam).
+  // Cada pessoa conta uma vez so.
   const pessoas = new Set<string>();
-  clientesNoPeriodo.forEach((cliente, indice) => {
-    pessoas.add(cliente.id != null ? `c${cliente.id}` : `sem-id-${indice}`);
-  });
   for (const item of [...vendas.map((venda) => ({ clienteId: venda.clienteId, valor: venda.valorTotal })), ...manuais]) {
     if (item.clienteId != null && item.valor > 0) pessoas.add(`c${item.clienteId}`);
   }
+  // Indicadas por cliente do anuncio: contam a parte (fora do custo por cliente).
+  const idsIndicacao = new Set(
+    clientes.filter((cliente) => cliente.porIndicacao && cliente.id != null).map((cliente) => `c${cliente.id}`),
+  );
+  const pagantesPorIndicacao = [...pessoas].filter((pessoa) => idsIndicacao.has(pessoa)).length;
+  void clientesNoPeriodo;
 
   const soma = <T,>(lista: T[], valor: (item: T) => number) =>
     lista.reduce((total, item) => total + valor(item), 0);
@@ -249,14 +263,15 @@ export function calcularMetricasPeriodo({
     soma(manuais, (item) => item.taxaPagamento);
   const custoReal = soma(custos, (item) => item.valor);
   const impostosMeta = soma(custos, (item) => item.impostoIncluido ?? 0);
+  const custoAtendimentos = soma(vendas, (venda) => Math.max(0, venda.custoAtendimento ?? 0));
 
   return {
     leads: leadsNoPeriodo.length,
     convertidos: leadsNoPeriodo.filter((lead) => lead.etapa === "Convertido").length,
-    clientes: pessoas.size,
-    clientesPorIndicacao: clientes.filter(
-      (cliente) => cliente.porIndicacao && cliente.id != null && pessoas.has(`c${cliente.id}`),
-    ).length,
+    clientes: pessoas.size - pagantesPorIndicacao,
+    clientesPorIndicacao: pagantesPorIndicacao,
+    agendadas: leadsNoPeriodo.filter((lead) => lead.etapa === "Agendado").length,
+    custoAtendimentos,
     leadsSoPagina: leadsDaPaginaNoPeriodo.length - leadsNoPeriodo.length,
     clientesSoPagina: clientesDaPaginaNoPeriodo.length - clientesNoPeriodo.length,
     receitaSoPagina,
@@ -269,7 +284,9 @@ export function calcularMetricasPeriodo({
     receitaLiquidaProduto,
     custoReal,
     impostosMeta,
-    resultado: receitaLiquida - custoReal,
+    // Sobra de verdade: o que entrou (sem taxas) menos o anuncio e menos o
+    // custo dos atendimentos.
+    resultado: receitaLiquida - custoReal - custoAtendimentos,
     roas: custoReal > 0 ? receitaBruta / custoReal : null,
     roasServico: custoReal > 0 ? receitaServico / custoReal : null,
   };

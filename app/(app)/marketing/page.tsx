@@ -116,6 +116,17 @@ export default async function MarketingPage() {
         totalProdutos: true,
         taxaPagamento: true,
         valorLiquido: true,
+        custoTotal: true,
+        // So o necessario para o custo do atendimento (material e tempo).
+        itens: {
+          where: { tipo: "SERVICO" },
+          select: {
+            quantidade: true,
+            valorTotal: true,
+            custoTotal: true,
+            procedimentoServico: { select: { custoPadrao: true } },
+          },
+        },
       },
     }),
     prisma.lancamento.findMany({
@@ -446,9 +457,10 @@ export default async function MarketingPage() {
       receitasSemCampanha={receitasSemCampanha}
       itensReceita={itensReceita}
       movimentosCampanha={{
-        vendas: vendasCampanha.map((venda) => ({
+        vendas: vendasCampanha.map(({ itens, custoTotal, ...venda }) => ({
           ...venda,
           cliquePago: movimentoEhDeCliquePago(venda.clienteId, idsPagos),
+          custoAtendimento: custoDoAtendimento(custoTotal, itens),
         })),
         lancamentos: lancamentosCampanha.map((item) => ({
           cliquePago: movimentoEhDeCliquePago(item.clienteId, idsPagos),
@@ -472,4 +484,31 @@ export default async function MarketingPage() {
       podeGerenciarAgenda={canAccess(usuario, "agenda.gerenciar")}
     />
   );
+}
+
+/**
+ * Custo do atendimento de uma venda: o custo por atendimento ATUAL de cada
+ * procedimento (Configuracoes > Servicos; assim, mudar o valor la ja muda a
+ * conta) + o custo dos produtos que ja ficou gravado na venda. Retorno sem
+ * cobranca (valor zero) nao soma custo de procedimento.
+ */
+function custoDoAtendimento(
+  custoTotalDaVenda: number,
+  itensDeServico: Array<{
+    quantidade: number;
+    valorTotal: number;
+    custoTotal: number;
+    procedimentoServico: { custoPadrao: number } | null;
+  }>,
+) {
+  const custoServicosGravado = itensDeServico.reduce((total, item) => total + Math.max(0, item.custoTotal || 0), 0);
+  const custoProdutos = Math.max(0, (custoTotalDaVenda || 0) - custoServicosGravado);
+  const custoServicos = itensDeServico.reduce((total, item) => {
+    if (!(item.valorTotal > 0)) return total;
+    const porAtendimento = item.procedimentoServico
+      ? Math.max(0, item.procedimentoServico.custoPadrao || 0) * Math.max(1, item.quantidade || 1)
+      : Math.max(0, item.custoTotal || 0);
+    return total + porAtendimento;
+  }, 0);
+  return Math.round((custoProdutos + custoServicos) * 100) / 100;
 }
