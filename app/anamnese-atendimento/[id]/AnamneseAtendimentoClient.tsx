@@ -10,6 +10,7 @@ import type {
   ClienteAnamneseModeloData,
   ClienteAnamneseRespostaData,
 } from "@/app/(app)/clientes/types";
+import { fichaDoProcedimento } from "@/lib/ficha-anamnese";
 
 type Props = {
   clienteId: number;
@@ -104,12 +105,8 @@ export default function AnamneseAtendimentoClient({
     historico[0] ??
     null;
 
-  const modeloAtual =
-    modelos.find(
-      (modelo) =>
-        nomeCanonicoAnamnese(modelo.procedimentoNome) ===
-        nomeCanonicoAnamnese(procedimento),
-    ) ?? null;
+  // Mesmo nome, ou a ficha "mae" (ex.: "Depilacao" para "Depilacao rosto inteiro").
+  const modeloAtual = fichaDoProcedimento(modelos, procedimento, nomeCanonicoAnamnese);
 
   return (
     <main className="min-h-[100dvh] min-w-0 overflow-x-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-white">

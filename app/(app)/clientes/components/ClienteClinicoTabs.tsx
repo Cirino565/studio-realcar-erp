@@ -49,6 +49,7 @@ import type {
   ClienteEvolucaoData,
   ClienteFotoData,
 } from "../types";
+import { fichaDoProcedimento } from "@/lib/ficha-anamnese";
 
 type AbaClinica =
   | "anamnese"
@@ -854,11 +855,7 @@ export function ClienteClinicoTabs({
     historicoAnamneseAtual[0] ??
     null;
 
-  const modeloAnamneseAtual =
-    data.anamneseModelos.find(
-      (modelo) =>
-        modelo.procedimentoNome === nomeCanonicoAnamnese(procedimentoAnamnese),
-    ) ?? null;
+  const modeloAnamneseAtual = fichaDoProcedimento(data.anamneseModelos, procedimentoAnamnese, nomeCanonicoAnamnese);
 
   return (
     <section className="app-mobile-safe space-y-5 sm:space-y-6">

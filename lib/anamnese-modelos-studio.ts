@@ -340,3 +340,4 @@ export function nomeCanonicoAnamnese(nome: string | null | undefined) {
   );
   return modelo?.procedimentoNome ?? nome;
 }
+
