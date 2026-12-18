@@ -1,6 +1,6 @@
 "use server";
 
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 
 import { requirePermission } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
@@ -38,42 +38,41 @@ function ordenarPorNome<T extends { nome: string }>(items: T[]) {
   );
 }
 
-async function reordenarProcedimentosInteresse(tx: Prisma.TransactionClient) {
-  const itens = ordenarPorNome(
-    await tx.procedimentoInteresse.findMany({
-      select: { id: true, nome: true, ordem: true },
-    }),
-  );
+// Renumera a ordem (alfabetica) de uma vez so, num comando so no banco.
+// Antes era um comando por item: com a lista grande, passava do tempo e o
+// cadastro falhava ("Nao foi possivel salvar").
+async function gravarOrdem(
+  tx: Prisma.TransactionClient,
+  tabela: "ProcedimentoInteresse" | "ProcedimentoServico",
+  itens: { id: number; ordem: number; nome: string }[],
+) {
+  const mudar = ordenarPorNome(itens)
+    .map((item, index) => ({ id: item.id, ordem: index, atual: item.ordem }))
+    .filter((item) => item.ordem !== item.atual);
+  if (mudar.length === 0) return;
+  const ids = mudar.map((item) => item.id);
+  const ordens = mudar.map((item) => item.ordem);
+  const nomeTabela = Prisma.raw(`"${tabela}"`);
+  await tx.$executeRaw`
+    UPDATE ${nomeTabela} AS t
+    SET "ordem" = v."ordem"
+    FROM (SELECT unnest(${ids}::int[]) AS "id", unnest(${ordens}::int[]) AS "ordem") AS v
+    WHERE t."id" = v."id"
+  `;
+}
 
-  await Promise.all(
-    itens.map((item, index) =>
-      item.ordem === index
-        ? Promise.resolve(item)
-        : tx.procedimentoInteresse.update({
-            where: { id: item.id },
-            data: { ordem: index },
-          }),
-    ),
-  );
+async function reordenarProcedimentosInteresse(tx: Prisma.TransactionClient) {
+  const itens = await tx.procedimentoInteresse.findMany({
+    select: { id: true, nome: true, ordem: true },
+  });
+  await gravarOrdem(tx, "ProcedimentoInteresse", itens);
 }
 
 async function reordenarProcedimentosServico(tx: Prisma.TransactionClient) {
-  const itens = ordenarPorNome(
-    await tx.procedimentoServico.findMany({
-      select: { id: true, nome: true, ordem: true },
-    }),
-  );
-
-  await Promise.all(
-    itens.map((item, index) =>
-      item.ordem === index
-        ? Promise.resolve(item)
-        : tx.procedimentoServico.update({
-            where: { id: item.id },
-            data: { ordem: index },
-          }),
-    ),
-  );
+  const itens = await tx.procedimentoServico.findMany({
+    select: { id: true, nome: true, ordem: true },
+  });
+  await gravarOrdem(tx, "ProcedimentoServico", itens);
 }
 
 async function registrarAuditoria(acao: string, entidade: string, detalhes: string) {
