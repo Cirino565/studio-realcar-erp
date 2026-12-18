@@ -40,7 +40,34 @@ export type LancamentoCampanhaMovimento = {
 export type MovimentosCampanha = {
   vendas: VendaCampanhaMovimento[];
   lancamentos: LancamentoCampanhaMovimento[];
+  // Gasto de cada dia que o Google Ads mandou, por campanha do CRM ligada:
+  // "inicio" = primeiro dia; valores[i] = gasto do dia inicio + i (compacto).
+  googleDiario?: Record<number, { inicio: string; valores: number[] }>;
 };
+
+/**
+ * Gasto do Google na campanha dentro do periodo, ou null quando os dados do
+ * Google nao cobrem o periodo inteiro (ai nao da para comparar).
+ */
+export function gastoGoogleNoPeriodo(
+  diario: { inicio: string; valores: number[] } | undefined,
+  de: string,
+  ate: string,
+): number | null {
+  if (!diario || diario.inicio > de) return null;
+  let total = 0;
+  for (let i = 0; i < diario.valores.length; i += 1) {
+    const dia = somarDias(diario.inicio, i);
+    if (dia > ate) break;
+    if (dia >= de) total += diario.valores[i];
+  }
+  return Math.round(total * 100) / 100;
+}
+
+/** O gasto do CRM bate com o do Google? (tolerancia: R$ 20 ou 3%) */
+export function gastoBateComGoogle(crm: number, google: number) {
+  return Math.abs(crm - google) <= Math.max(20, google * 0.03);
+}
 
 export type MetricasPeriodo = {
   leads: number;

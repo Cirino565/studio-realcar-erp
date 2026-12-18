@@ -4,8 +4,12 @@ import { revalidatePath } from "next/cache";
 
 import { requirePermission } from "@/lib/auth";
 import {
+  acertarPeloGoogle,
   aplicarGastoAutomatico,
+  criarCampanhaDoGoogle,
   diaValido,
+  montarPreviaAcerto,
+  type PreviaAcerto,
   montarPreviaSubstituicao,
   substituirBlocosManuais,
   type PreviaSubstituicao,
@@ -103,6 +107,27 @@ export async function previaSubstituirBlocos(campanhaId: number): Promise<Previa
 export async function confirmarSubstituirBlocos(campanhaId: number) {
   const usuario = await exigirPermissoes();
   const resultado = await substituirBlocosManuais(Number(campanhaId), usuario.email);
+  revalidar();
+  return resultado;
+}
+
+export async function previaAcertoPeloGoogle(campanhaId: number): Promise<PreviaAcerto> {
+  await exigirPermissoes();
+  return montarPreviaAcerto(Number(campanhaId));
+}
+
+export async function confirmarAcertoPeloGoogle(campanhaId: number, idsCancelar: number[]) {
+  const usuario = await exigirPermissoes();
+  const resultado = await acertarPeloGoogle(Number(campanhaId), Array.isArray(idsCancelar) ? idsCancelar : [], usuario.email);
+  revalidar();
+  return resultado;
+}
+
+export async function criarCampanhaAPartirDoGoogle(googleCampanhaId: string) {
+  const usuario = await exigirPermissoes();
+  const id = String(googleCampanhaId || "").trim();
+  if (!/^\d{1,20}$/.test(id)) throw new Error("Campanha do Google inválida.");
+  const resultado = await criarCampanhaDoGoogle(id, usuario.email);
   revalidar();
   return resultado;
 }

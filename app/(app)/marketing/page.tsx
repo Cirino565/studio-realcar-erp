@@ -462,6 +462,7 @@ export default async function MarketingPage() {
           cliquePago: movimentoEhDeCliquePago(venda.clienteId, idsPagos),
           custoAtendimento: custoDoAtendimento(custoTotal, itens),
         })),
+        googleDiario: await montarGoogleDiario(campanhasBase),
         lancamentos: lancamentosCampanha.map((item) => ({
           cliquePago: movimentoEhDeCliquePago(item.clienteId, idsPagos),
           campanhaId: item.campanhaId,
@@ -511,4 +512,36 @@ function custoDoAtendimento(
     return total + porAtendimento;
   }, 0);
   return Math.round((custoProdutos + custoServicos) * 100) / 100;
+}
+
+/** Gasto diario do Google por campanha ligada, em forma compacta (leve). */
+async function montarGoogleDiario(campanhas: Array<{ id: number; googleAdsCampanhaId: string | null }>) {
+  const ligadas = campanhas.filter((c) => c.googleAdsCampanhaId);
+  if (ligadas.length === 0) return {};
+  const dias = await prisma.gastoGoogleAdsDia.findMany({
+    where: { googleCampanhaId: { in: ligadas.map((c) => c.googleAdsCampanhaId as string) } },
+    select: { googleCampanhaId: true, data: true, custo: true },
+    orderBy: { data: "asc" },
+  });
+  const porGoogle = new Map<string, Array<{ data: string; custo: number }>>();
+  for (const dia of dias) {
+    const lista = porGoogle.get(dia.googleCampanhaId) ?? [];
+    lista.push(dia);
+    porGoogle.set(dia.googleCampanhaId, lista);
+  }
+  const resultado: Record<number, { inicio: string; valores: number[] }> = {};
+  for (const campanha of ligadas) {
+    const lista = porGoogle.get(campanha.googleAdsCampanhaId as string);
+    if (!lista || lista.length === 0) continue;
+    const inicio = lista[0].data;
+    const base = Date.parse(`${inicio}T00:00:00Z`);
+    const valores: number[] = [];
+    for (const dia of lista) {
+      const indice = Math.round((Date.parse(`${dia.data}T00:00:00Z`) - base) / 86400000);
+      while (valores.length < indice) valores.push(0);
+      valores[indice] = Math.round(dia.custo * 100) / 100;
+    }
+    resultado[campanha.id] = { inicio, valores };
+  }
+  return resultado;
 }

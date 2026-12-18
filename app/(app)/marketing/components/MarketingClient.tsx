@@ -95,6 +95,8 @@ import { servicoDoInteresse } from "@/lib/procedimento-do-interesse";
 import { CAMPANHA_CANAIS, CAMPANHA_STATUS, LEAD_ETAPAS } from "../types";
 import {
   calcularMetricasPeriodo,
+  gastoBateComGoogle,
+  gastoGoogleNoPeriodo,
   formatarDiaCurto,
   limitesDoPeriodo,
   METRICAS_PERIODO_VAZIAS,
@@ -2527,6 +2529,18 @@ function CampanhasView({
     );
   }, [campanhas, movimentos, leads, clientes, periodo]);
 
+  // Gasto que o Google mandou no periodo (null = dados do Google nao cobrem o periodo).
+  const gastoGoogle = useMemo(
+    () =>
+      new Map(
+        campanhas.map((campanha) => [
+          campanha.id,
+          gastoGoogleNoPeriodo(movimentos.googleDiario?.[campanha.id], periodo.de, periodo.ate),
+        ]),
+      ),
+    [campanhas, movimentos, periodo],
+  );
+
   // Orcamento: compara sempre o gasto dos ULTIMOS 30 DIAS (nao o total desde o
   // inicio, que so cresce em campanha continua), qualquer que seja o filtro.
   const gasto30Dias = useMemo(() => {
@@ -2665,6 +2679,7 @@ function CampanhasView({
                 campanha={campanha}
                 m={metricasPeriodo.get(campanha.id) ?? METRICAS_PERIODO_VAZIAS}
                 gasto30={gasto30Dias.get(campanha.id) ?? 0}
+                gastoGoogle={gastoGoogle.get(campanha.id) ?? null}
                 podeGerenciar={podeGerenciar}
                 disabled={isPending || pendingLocal}
                 onEditar={() => onEditar(campanha)}
@@ -2707,7 +2722,7 @@ function CampanhasView({
               <tr><td colSpan={14} className="px-5 py-10 text-center text-slate-500">{campanhas.length === 0 ? "Nenhuma campanha cadastrada." : `Nenhuma campanha ${situacaoAtual.rotulo.slice(0, -1).toLowerCase()}. Escolha outra situação acima para ver as demais.`}</td></tr>
             ) : visiveis.map((campanha) => {
               const m = metricasPeriodo.get(campanha.id) ?? METRICAS_PERIODO_VAZIAS;
-              const etiqueta = etiquetaDaCampanha(m);
+              const etiqueta = etiquetaComGoogle(etiquetaDaCampanha(m), m, gastoGoogle.get(campanha.id) ?? null);
               const custoCliente = custoPor(m.custoReal, m.clientes);
               const custoLead = custoPor(m.custoReal, m.leads);
               const gasto30 = gasto30Dias.get(campanha.id) ?? 0;
@@ -2742,6 +2757,7 @@ function CampanhasView({
                     <p className="text-rose-200">{formatarMoeda(m.custoReal)}</p>
                     {campanha.investimento > 0 ? <p className="mt-1 text-xs text-slate-500">Orçamento {formatarMoeda(campanha.investimento)}</p> : null}
                     <AvisoOrcamento orcamento={campanha.investimento} gasto30={gasto30} className="mt-0.5 text-xs" />
+                    <AvisoGastoGoogle crm={m.custoReal - m.impostosMeta} google={gastoGoogle.get(campanha.id) ?? null} curto />
                   </td>
                   <td className="px-5 py-4">{custoCliente === null ? "—" : formatarMoeda(custoCliente)}</td>
                   <td className="px-5 py-4">{custoLead === null ? "—" : formatarMoeda(custoLead)}</td>
@@ -2867,6 +2883,34 @@ function CampanhasView({
  * Orcamento x gasto dos ultimos 30 dias: vermelho se passou, verde se esta
  * dentro. Sem orcamento cadastrado, nao mostra nada.
  */
+/** Se o gasto do CRM nao bate com o Google, nao mostra "Dando lucro" como certo. */
+function etiquetaComGoogle(
+  etiqueta: { texto: string; tom: TomDaEtiqueta },
+  m: MetricasPeriodo,
+  google: number | null,
+): { texto: string; tom: TomDaEtiqueta } {
+  if (google === null || gastoBateComGoogle(m.custoReal - m.impostosMeta, google)) return etiqueta;
+  if (etiqueta.tom === "bom" || etiqueta.tom === "neutro") return { texto: "Conferir gasto (não bate com o Google)", tom: "atencao" };
+  return etiqueta;
+}
+
+/** Avisa quando o gasto lancado no CRM nao bate com o que o Google mostra. */
+function AvisoGastoGoogle({ crm, google, curto = false }: { crm: number; google: number | null; curto?: boolean }) {
+  if (google === null || gastoBateComGoogle(crm, google)) return null;
+  const falta = Math.round((google - crm) * 100) / 100;
+  return (
+    <Link
+      href="/marketing/gasto-google-ads"
+      title="O gasto lançado no CRM está diferente do que o Google Ads mostra neste período. Toque para acertar."
+      className={`${curto ? "mt-1 block text-[11px]" : "ml-[60px] block rounded-lg bg-amber-50 px-2 py-1 text-[11px] dark:bg-amber-400/10"} font-semibold text-amber-700 underline decoration-dotted underline-offset-2 dark:text-amber-300`}
+    >
+      {curto
+        ? `Google: ${formatarMoeda(google)} (${falta > 0 ? "falta" : "sobra"} ${formatarMoeda(Math.abs(falta))})`
+        : `Gasto não bate com o Google: o Google mostra ${formatarMoeda(google)} no período, o CRM tem ${formatarMoeda(crm)} (${falta > 0 ? "falta" : "sobra"} ${formatarMoeda(Math.abs(falta))}). O resultado acima pode estar errado.`}
+    </Link>
+  );
+}
+
 function AvisoOrcamento({ orcamento, gasto30, className = "" }: { orcamento: number; gasto30: number; className?: string }) {
   if (!(orcamento > 0)) return null;
   const passou = gasto30 > orcamento;
@@ -2879,9 +2923,10 @@ function AvisoOrcamento({ orcamento, gasto30, className = "" }: { orcamento: num
   );
 }
 
-function CartaoCampanha({ campanha, m, gasto30, podeGerenciar, disabled, onEditar, onVincularCliente, onLancarCusto, onVincularReceita, onVerReceita, funil, onVerPessoas, onExcluir }: {
+function CartaoCampanha({ campanha, m, gasto30, gastoGoogle, podeGerenciar, disabled, onEditar, onVincularCliente, onLancarCusto, onVincularReceita, onVerReceita, funil, onVerPessoas, onExcluir }: {
   /** Gasto dos ultimos 30 dias (base do aviso de orcamento). */
   gasto30: number;
+  gastoGoogle: number | null;
   funil?: { fecharam: number; agendados: number; conversa: number; perdidos: number };
   onVerPessoas: () => void;
   campanha: MarketingCampanha;
@@ -2895,7 +2940,7 @@ function CartaoCampanha({ campanha, m, gasto30, podeGerenciar, disabled, onEdita
   onVerReceita: () => void;
   onExcluir: () => void;
 }) {
-  const etiqueta = etiquetaDaCampanha(m);
+  const etiqueta = etiquetaComGoogle(etiquetaDaCampanha(m), m, gastoGoogle);
   const custoCliente = custoPor(m.custoReal, m.clientes);
   const custoLead = custoPor(m.custoReal, m.leads);
   const escala = Math.max(m.receitaBruta, m.custoReal);
@@ -2997,6 +3042,7 @@ function CartaoCampanha({ campanha, m, gasto30, podeGerenciar, disabled, onEdita
             {" = "}Custo real <strong className="text-rose-200">{formatarMoeda(m.custoReal)}</strong>
           </p>
         ) : null}
+        <AvisoGastoGoogle crm={m.custoReal - m.impostosMeta} google={gastoGoogle} />
         {m.custoAtendimentos > 0 ? (
           <p className="pl-[60px] text-xs text-slate-500" title="Custo por atendimento de cada procedimento (Configurações > Serviços) + custo dos produtos vendidos">
             Custo dos atendimentos (material, tempo e produtos) <strong className="text-rose-200">{formatarMoeda(m.custoAtendimentos)}</strong>

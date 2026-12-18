@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import GastoGoogleAdsPainel, {
   type CampanhaGoogle,
   type CampanhaSistema,
+  type ComparacaoCampanha,
 } from "./components/GastoGoogleAdsPainel";
 
 export const dynamic = "force-dynamic";
@@ -130,6 +131,65 @@ export default async function GastoGoogleAdsPage() {
     };
   });
 
+  // CRM x Google, mes a mes, por campanha do Google (desde o 1o dia recebido).
+  const [diasGoogle, saidasLigadas] = await Promise.all([
+    prisma.gastoGoogleAdsDia.findMany({
+      where: { custo: { gt: 0 } },
+      select: { googleCampanhaId: true, data: true, custo: true },
+    }),
+    prisma.lancamento.findMany({
+      where: {
+        campanha: { googleAdsCampanhaId: { not: null } },
+        tipo: "SAIDA",
+        statusPagamento: "Pago",
+        venda: { is: null },
+      },
+      select: { campanhaId: true, data: true, valor: true, impostoIncluido: true },
+    }),
+  ]);
+  const primeiroDiaGoogle = diasGoogle.reduce<string | null>(
+    (menor, item) => (!menor || item.data < menor ? item.data : menor),
+    null,
+  );
+  const campanhaPorGoogle = new Map(
+    campanhas.filter((c) => c.googleAdsCampanhaId).map((c) => [c.googleAdsCampanhaId as string, c]),
+  );
+  const mapa = new Map<string, Map<string, { crm: number; google: number }>>();
+  const celula = (googleId: string, mes: string) => {
+    const porMes = mapa.get(googleId) ?? new Map<string, { crm: number; google: number }>();
+    mapa.set(googleId, porMes);
+    const valor = porMes.get(mes) ?? { crm: 0, google: 0 };
+    porMes.set(mes, valor);
+    return valor;
+  };
+  for (const item of diasGoogle) celula(item.googleCampanhaId, item.data.slice(0, 7)).google += item.custo;
+  const googlePorCampanha = new Map(
+    campanhas.filter((c) => c.googleAdsCampanhaId).map((c) => [c.id, c.googleAdsCampanhaId as string]),
+  );
+  for (const item of saidasLigadas) {
+    const googleId = item.campanhaId != null ? googlePorCampanha.get(item.campanhaId) : undefined;
+    const dia = diaDe(item.data);
+    if (!googleId || !primeiroDiaGoogle || dia < primeiroDiaGoogle) continue;
+    // Compara so o anuncio (sem o ajuste/imposto que o CRM soma a partir de 2027).
+    celula(googleId, dia.slice(0, 7)).crm += item.valor - (item.impostoIncluido ?? 0);
+  }
+  const comparacao: ComparacaoCampanha[] = Array.from(mapa.entries())
+    .map(([googleId, porMes]) => {
+      const meses = Array.from(porMes.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([mes, v]) => ({ mes, crm: arredondar(v.crm), google: arredondar(v.google) }));
+      const ligada = campanhaPorGoogle.get(googleId) ?? null;
+      return {
+        googleCampanhaId: googleId,
+        nome: nomePorId.get(googleId) ?? `Campanha ${googleId}`,
+        campanhaCrm: ligada ? ligada.nome : null,
+        meses,
+        totalCrm: arredondar(meses.reduce((t, m) => t + m.crm, 0)),
+        totalGoogle: arredondar(meses.reduce((t, m) => t + m.google, 0)),
+      };
+    })
+    .sort((a, b) => b.totalGoogle - a.totalGoogle);
+
   const cabecalhos = await headers();
   const host = cabecalhos.get("x-forwarded-host") ?? cabecalhos.get("host") ?? "app.studiorealcar.com.br";
   const protocolo = cabecalhos.get("x-forwarded-proto") ?? "https";
@@ -150,6 +210,8 @@ export default async function GastoGoogleAdsPage() {
       }
       hoje={hoje}
       podeGerenciar={podeGerenciar}
+      comparacao={comparacao}
+      primeiroDiaGoogle={primeiroDiaGoogle}
     />
   );
 }

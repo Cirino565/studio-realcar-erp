@@ -562,3 +562,205 @@ export async function substituirBlocosManuais(campanhaId: number, usuario: strin
     total: previa.totalBlocos,
   };
 }
+
+/* ---------------------------------- acertar o gasto pelo que o Google mostra */
+
+export type LancamentoParaCancelar = {
+  id: number;
+  data: string;
+  descricao: string;
+  valor: number;
+  automatico: boolean; // parte de bloco ja redistribuido (gads-ajuste)
+};
+
+export type PreviaAcerto = {
+  campanhaId: number;
+  campanhaNome: string;
+  inicio: string;
+  fim: string;
+  totalGoogle: number;
+  // O que o CRM tem hoje no periodo (todas as saidas pagas da campanha).
+  totalCrm: number;
+  automaticosQueFicam: number; // gasto automatico do dia (gads:) ja lancado
+  paraCancelar: LancamentoParaCancelar[];
+  totalParaCancelar: number;
+};
+
+/**
+ * Prepara a troca: do primeiro dia com gasto no Google ate hoje, o CRM passa a
+ * ter EXATAMENTE o gasto de cada dia do Google. Os lancamentos feitos a mao
+ * nesse periodo (e as partes de blocos redistribuidos) sao listados para
+ * cancelar, para nao somar duas vezes.
+ */
+export async function montarPreviaAcerto(campanhaId: number): Promise<PreviaAcerto> {
+  const campanha = await prisma.campanhaMarketing.findUnique({
+    where: { id: campanhaId },
+    select: { id: true, nome: true, googleAdsCampanhaId: true },
+  });
+  if (!campanha) throw new Error("Campanha não encontrada.");
+  if (!campanha.googleAdsCampanhaId) throw new Error("Ligue esta campanha ao Google Ads antes.");
+
+  const fim = diaDe();
+  const primeiro = await prisma.gastoGoogleAdsDia.findFirst({
+    where: { googleCampanhaId: campanha.googleAdsCampanhaId, custo: { gt: 0 } },
+    orderBy: { data: "asc" },
+    select: { data: true },
+  });
+  if (!primeiro) throw new Error("O Google ainda não mandou gasto desta campanha.");
+  const inicio = primeiro.data;
+
+  const [diasGoogle, saidas] = await Promise.all([
+    prisma.gastoGoogleAdsDia.aggregate({
+      where: { googleCampanhaId: campanha.googleAdsCampanhaId, data: { gte: inicio, lte: fim } },
+      _sum: { custo: true },
+    }),
+    prisma.lancamento.findMany({
+      where: {
+        campanhaId: campanha.id,
+        tipo: "SAIDA",
+        statusPagamento: "Pago",
+        venda: { is: null },
+        data: { gte: new Date(`${inicio}T00:00:00-03:00`) },
+      },
+      orderBy: [{ data: "asc" }, { id: "asc" }],
+      select: { id: true, data: true, descricao: true, valor: true, chaveGasto: true },
+    }),
+  ]);
+
+  const automaticos = saidas.filter((item) => item.chaveGasto?.startsWith(`gads:${campanha.id}:`));
+  const paraCancelar = saidas
+    .filter((item) => !item.chaveGasto || item.chaveGasto.startsWith(`gads-ajuste:${campanha.id}:`))
+    .map((item) => ({
+      id: item.id,
+      data: diaDe(item.data),
+      descricao: item.descricao,
+      valor: item.valor,
+      automatico: Boolean(item.chaveGasto),
+    }));
+  const soma = (lista: { valor: number }[]) => Math.round(lista.reduce((t, i) => t + i.valor, 0) * 100) / 100;
+
+  return {
+    campanhaId: campanha.id,
+    campanhaNome: campanha.nome,
+    inicio,
+    fim,
+    totalGoogle: Math.round((diasGoogle._sum.custo ?? 0) * 100) / 100,
+    totalCrm: soma(saidas),
+    automaticosQueFicam: soma(automaticos),
+    paraCancelar,
+    totalParaCancelar: soma(paraCancelar),
+  };
+}
+
+/**
+ * Faz a troca: cancela (com o motivo) so os lancamentos escolhidos da previa,
+ * passa o gasto automatico a valer desde o primeiro dia do Google e lanca os
+ * dias que faltam. Nunca duplica: cada dia tem uma chave unica.
+ */
+export async function acertarPeloGoogle(campanhaId: number, idsCancelar: number[], usuario: string) {
+  const previa = await montarPreviaAcerto(campanhaId);
+  const permitidos = new Set(previa.paraCancelar.map((item) => item.id));
+  const ids = Array.from(new Set(idsCancelar.map(Number))).filter((id) => permitidos.has(id));
+  const hoje = diaFormatado(diaDe());
+
+  await prisma.$transaction(
+    async (tx) => {
+      for (const id of ids) {
+        const atual = await tx.lancamento.findUnique({
+          where: { id },
+          select: { observacoes: true, statusPagamento: true },
+        });
+        if (!atual || atual.statusPagamento !== "Pago") {
+          throw new Error("Algum lançamento mudou enquanto a troca era feita. Abra a tela de novo e tente outra vez.");
+        }
+        await tx.lancamento.update({
+          where: { id },
+          data: {
+            statusPagamento: "Cancelado",
+            observacoes: [
+              atual.observacoes?.trim(),
+              `[Cancelado em ${hoje}: trocado pelo gasto real de cada dia do Google Ads.]`,
+            ]
+              .filter(Boolean)
+              .join("\n"),
+          },
+        });
+      }
+      await tx.campanhaMarketing.update({
+        where: { id: previa.campanhaId },
+        data: { gastoAutomaticoDesde: previa.inicio },
+      });
+      await tx.auditoria.create({
+        data: {
+          modulo: "Marketing",
+          acao: "Acertou o gasto pelo Google Ads",
+          entidade: "CampanhaMarketing",
+          entidadeId: String(previa.campanhaId),
+          usuario,
+          detalhes: JSON.stringify({
+            campanha: previa.campanhaNome,
+            periodo: [previa.inicio, previa.fim],
+            google: previa.totalGoogle,
+            crmAntes: previa.totalCrm,
+            cancelados: ids,
+          }),
+        },
+      });
+    },
+    { timeout: 60000, maxWait: 15000 },
+  );
+
+  const resultado = await aplicarGastoAutomatico(previa.campanhaId);
+  return { ...resultado, cancelados: ids.length, totalGoogle: previa.totalGoogle };
+}
+
+/** Cria no CRM uma campanha do Google que ainda nao existe la, ja ligada. */
+export async function criarCampanhaDoGoogle(googleCampanhaId: string, usuario: string) {
+  const ja = await prisma.campanhaMarketing.findUnique({
+    where: { googleAdsCampanhaId: googleCampanhaId },
+    select: { id: true, nome: true },
+  });
+  if (ja) throw new Error(`Esta campanha do Google já está ligada a "${ja.nome}".`);
+
+  const [primeiro, ultimo] = await Promise.all([
+    prisma.gastoGoogleAdsDia.findFirst({
+      where: { googleCampanhaId, custo: { gt: 0 } },
+      orderBy: { data: "asc" },
+      select: { data: true, campanhaNome: true },
+    }),
+    prisma.gastoGoogleAdsDia.findFirst({
+      where: { googleCampanhaId, custo: { gt: 0 } },
+      orderBy: { data: "desc" },
+      select: { data: true, campanhaNome: true },
+    }),
+  ]);
+  if (!primeiro || !ultimo) throw new Error("O Google ainda não mandou gasto desta campanha.");
+
+  // Gastou nos ultimos 7 dias = ativa; senao, finalizada.
+  const ativa = ultimo.data >= somarDias(diaDe(), -7);
+  const campanha = await prisma.campanhaMarketing.create({
+    data: {
+      nome: ultimo.campanhaNome.slice(0, 200),
+      canal: "Google Ads",
+      status: ativa ? "Ativa" : "Finalizada",
+      inicio: dataDoDia(primeiro.data),
+      fim: ativa ? null : dataDoDia(ultimo.data),
+      googleAdsCampanhaId: googleCampanhaId,
+      gastoAutomaticoDesde: primeiro.data,
+      observacoes: "Criada a partir do gasto enviado pelo Google Ads.",
+    },
+    select: { id: true, nome: true },
+  });
+  await prisma.auditoria.create({
+    data: {
+      modulo: "Marketing",
+      acao: "Criou campanha a partir do Google Ads",
+      entidade: "CampanhaMarketing",
+      entidadeId: String(campanha.id),
+      usuario,
+      detalhes: `${campanha.nome} (Google ${googleCampanhaId}), gasto automático desde ${primeiro.data}.`,
+    },
+  });
+  const resultado = await aplicarGastoAutomatico(campanha.id);
+  return { ...resultado, campanhaId: campanha.id, nome: campanha.nome };
+}
