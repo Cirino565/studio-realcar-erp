@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import type { AppointmentDetails } from "./AppointmentDetailsModal";
 import { feriadoDoDia, rotuloTipoFeriado } from "@/lib/feriados";
+import { resumoDoCalendario } from "@/actions/calendario-agenda.actions";
 import { motivoDesmarque } from "@/lib/motivo-desmarque";
 import { lerProcedimentosExtras, nomesComExtras } from "@/lib/procedimentos-extras";
 import {
@@ -625,6 +626,39 @@ export default function AgendaCalendar({
       addDays(dateStripRange.start, index),
     );
   }, [dateStripRange]);
+
+  // Cores do calendario: dias com cliente e dias fechados. Busca uma vez por
+  // mes, so quando o calendario esta aberto (guarda o que ja buscou).
+  const [resumoMeses, setResumoMeses] = useState<
+    Record<string, { comCliente: Map<string, number>; bloqueados: Map<string, string> }>
+  >({});
+  const chaveMesCalendario = `${calendarViewDate.getFullYear()}-${calendarViewDate.getMonth()}`;
+  useEffect(() => {
+    if (!calendarOpen || resumoMeses[chaveMesCalendario]) return;
+    const primeiro = new Date(calendarViewDate.getFullYear(), calendarViewDate.getMonth(), 1);
+    const inicio = new Date(primeiro);
+    inicio.setDate(1 - primeiro.getDay());
+    const fim = new Date(inicio);
+    fim.setDate(inicio.getDate() + 41);
+    let ativo = true;
+    resumoDoCalendario(formatDateInput(inicio), formatDateInput(fim))
+      .then((resumo) => {
+        if (!ativo) return;
+        setResumoMeses((atual) => ({
+          ...atual,
+          [chaveMesCalendario]: {
+            comCliente: new Map(resumo.comCliente.map((item) => [item.dia, item.total])),
+            bloqueados: new Map(resumo.bloqueados.map((item) => [item.dia, item.motivo])),
+          },
+        }));
+      })
+      .catch(() => undefined);
+    return () => {
+      ativo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [calendarOpen, chaveMesCalendario]);
+  const resumoMesAtual = resumoMeses[chaveMesCalendario];
 
   const calendarDays = useMemo(
     () => getCalendarDays(calendarViewDate),
@@ -2479,10 +2513,23 @@ export default function AgendaCalendar({
                         day.getMonth() === calendarViewDate.getMonth();
                       const selected = isSameDay(day, calendarDraftDate);
                       const todayDay = isSameDay(day, today);
+                      const diaISO = formatDateInput(day);
+                      const clientesNoDia = resumoMesAtual?.comCliente.get(diaISO) ?? 0;
+                      const feriado = feriadoDoDia(diaISO);
+                      const bloqueio = resumoMesAtual?.bloqueados.get(diaISO);
+                      const fechado = Boolean(bloqueio) || Boolean(feriado && feriado.tipo !== "facultativo");
+                      const motivoFechado = bloqueio || feriado?.nome || "";
 
                       return (
                         <button
-                          key={formatDateInput(day)}
+                          key={diaISO}
+                          title={
+                            fechado
+                              ? `Fechado: ${motivoFechado}`
+                              : clientesNoDia > 0
+                                ? `${clientesNoDia} atendimento${clientesNoDia === 1 ? "" : "s"}`
+                                : undefined
+                          }
                           type="button"
                           onClick={() => {
                             setCalendarDraftDate(new Date(day));
@@ -2492,23 +2539,41 @@ export default function AgendaCalendar({
                               );
                             }
                           }}
-                          className={`mx-auto flex h-9 w-9 items-center justify-center rounded-full text-sm font-semibold transition ${
+                          className={`relative mx-auto flex h-9 w-9 items-center justify-center rounded-full text-sm font-semibold transition ${
                             selected
                               ? "bg-violet-700 text-white shadow-md shadow-violet-700/25"
-                              : todayDay
-                                ? "ring-1 ring-violet-400 text-violet-700 hover:bg-violet-50 dark:text-violet-200"
-                                : inCurrentMonth
-                                  ? "text-slate-700 hover:bg-violet-50 hover:text-violet-700 dark:text-slate-200 dark:hover:bg-violet-500/10"
-                                  : "text-slate-300 hover:bg-slate-50 dark:text-slate-600 dark:hover:bg-slate-800"
+                              : fechado && inCurrentMonth
+                                ? "bg-rose-50 text-rose-500 line-through decoration-rose-300 hover:bg-rose-100 dark:bg-rose-500/10 dark:text-rose-300"
+                                : todayDay
+                                  ? "ring-1 ring-violet-400 text-violet-700 hover:bg-violet-50 dark:text-violet-200"
+                                  : inCurrentMonth
+                                    ? "text-slate-700 hover:bg-violet-50 hover:text-violet-700 dark:text-slate-200 dark:hover:bg-violet-500/10"
+                                    : "text-slate-300 hover:bg-slate-50 dark:text-slate-600 dark:hover:bg-slate-800"
                           }`}
                         >
                           {day.getDate()}
+                          {clientesNoDia > 0 && inCurrentMonth ? (
+                            <span
+                              className={`absolute bottom-0.5 left-1/2 size-1.5 -translate-x-1/2 rounded-full ${
+                                selected ? "bg-white" : "bg-emerald-500"
+                              }`}
+                            />
+                          ) : null}
                         </button>
                       );
                     })}
                   </div>
 
-                  <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-3 dark:border-slate-800">
+                  <div className="mt-3 flex items-center justify-center gap-4 text-[0.68rem] font-semibold text-slate-500 dark:text-slate-400">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="size-1.5 rounded-full bg-emerald-500" /> Tem cliente
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="size-3 rounded-full bg-rose-100 dark:bg-rose-500/20" /> Fechado
+                    </span>
+                  </div>
+
+                  <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3 dark:border-slate-800">
                     <button
                       type="button"
                       onClick={() => {
