@@ -603,6 +603,12 @@ export default function RelatoriosClient({ data }: Props) {
             >
               Relatório por procedimento
             </Link>
+            <Link
+              href="/relatorios/porta-de-entrada"
+              className="inline-flex h-12 items-center justify-center rounded-2xl border border-white/[0.12] bg-white/[0.08] px-5 text-sm font-semibold text-white transition hover:bg-white/[0.14]"
+            >
+              Porta de entrada
+            </Link>
             <Button onClick={() => baixarRelatorio(data, periodo)} className="h-12 rounded-2xl">
               <Download className="mr-2 h-4 w-4" />
               Exportar CSV
