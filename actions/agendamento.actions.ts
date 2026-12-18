@@ -25,6 +25,7 @@ import {
 import { revalidatePath } from "next/cache";
 import type { Prisma } from "@prisma/client";
 import { avisarMudancaAgendamento, avisarNovoAgendamento } from "@/lib/aviso-agendamento";
+import { chaveTelefone } from "@/lib/telefone-chave";
 
 type ClienteNovoAgendamento = {
   nome: string;
@@ -339,6 +340,38 @@ async function religarLeadAoNovoHorarioNoTx(
       tipo: "Reagendamento",
       descricao: `Novo horário marcado para ${formatarDataHoraLeadAgenda(novo.data)}. Lead movido automaticamente para Agendado.`,
     },
+  });
+}
+
+/**
+ * A pessoa ja era lead (chamou no WhatsApp, anuncio...) e foi cadastrada como
+ * cliente direto pela Agenda: liga o lead em aberto do mesmo telefone a esta
+ * cliente (assim ele vai para "Agendado" junto com o horario, sem duplicar).
+ */
+async function ligarLeadDoTelefoneNoTx(tx: Prisma.TransactionClient, clienteId: number) {
+  const cliente = await tx.cliente.findUnique({
+    where: { id: clienteId },
+    select: { telefone: true, whatsapp: true },
+  });
+  const chaves = [chaveTelefone(cliente?.whatsapp), chaveTelefone(cliente?.telefone)].filter(
+    (chave) => chave.length === 10,
+  );
+  if (chaves.length === 0) return;
+  const candidatos = await tx.lead.findMany({
+    where: {
+      clienteId: null,
+      etapa: { notIn: ["Convertido", "Perdido"] },
+      OR: chaves.map((chave) => ({ telefone: { endsWith: chave.slice(-4) } })),
+    },
+    select: { id: true, telefone: true },
+    orderBy: { updatedAt: "desc" },
+    take: 20,
+  });
+  const lead = candidatos.find((item) => chaves.includes(chaveTelefone(item.telefone)));
+  if (!lead) return;
+  await tx.lead.update({ where: { id: lead.id }, data: { clienteId } });
+  await tx.leadInteracao.create({
+    data: { leadId: lead.id, tipo: "Contato", descricao: "Cadastrada como cliente pela Agenda: lead ligado à ficha dela." },
   });
 }
 
@@ -1061,6 +1094,7 @@ export async function criarAgendamento(
 
     // Lead que tinha desmarcado/faltado (ou ainda nao tinha marcado) volta
     // sozinho para "Agendado", ligado a este novo horario.
+    await ligarLeadDoTelefoneNoTx(tx, clienteId!);
     await religarLeadAoNovoHorarioNoTx(tx, clienteId!, {
       data: datas[0],
       procedimento: dados.procedimento,

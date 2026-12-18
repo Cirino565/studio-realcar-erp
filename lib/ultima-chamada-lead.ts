@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { ORIGEM_WHATSAPP_ORGANICO } from "@/lib/contato-whatsapp";
 import { agoraSaoPaulo, inicioDia, primeiroNome } from "@/lib/aniversario-automatico";
 import { guardarMensagemAutomatica } from "@/lib/atendimento-ia";
 import { chamadasRecentes } from "@/lib/contato-recente";
@@ -106,7 +107,7 @@ export async function enviarUltimasChamadasLead(agora: Date = new Date()) {
       reativacaoEnviadaEm: null,
       telefone: { not: null },
     },
-    select: { id: true, nome: true, telefone: true, interesse: true, clienteId: true, perdidoEm: true },
+    select: { id: true, nome: true, telefone: true, interesse: true, origem: true, clienteId: true, perdidoEm: true },
     orderBy: { perdidoEm: "asc" },
     take: 50,
   });
@@ -148,6 +149,9 @@ export async function enviarUltimasChamadasLead(agora: Date = new Date()) {
     const chave = chaveTelefone(lead.telefone);
     if (chave.length !== 10 || falou.has(chave) || falharam.has(chave) || jaNestaRodada.has(chave)) continue;
     if (lead.clienteId && (marcadas.has(lead.clienteId) || naoQuer.has(lead.clienteId) || recentes.has(lead.clienteId))) continue;
+    // Chamou sem anuncio e sem dizer o que queria (fornecedor, engano...): nao
+    // manda mensagem de propaganda.
+    if (lead.origem === ORIGEM_WHATSAPP_ORGANICO && !(lead.interesse || "").trim()) continue;
     const nome = nomeParaMensagem(lead.nome) || nomeParaMensagem(nomePerfil.get(chave));
     if (!nome) continue;
     const procedimento = procedimentoParaMensagem(lead.interesse);

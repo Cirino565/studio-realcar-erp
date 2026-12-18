@@ -16,8 +16,9 @@ import { ajustarValorPrevistoDoLead } from "@/lib/valor-previsto-lead";
  *    - acha o lead do codigo (criado no clique) e completa com nome e telefone;
  *    - sem lead do codigo: cria com origem Google Ads e a campanha do codigo;
  *    - telefone que ja e lead/cliente: nao duplica, registra que voltou pelo Google.
- * 2. Sem codigo (organico), numero que nao existe no CRM: vai para "Novos
- *    contatos (confirmar)" no Pipeline. Numero ja no CRM ou ignorado: nada novo.
+ * 2. Sem codigo (organico), numero que nao existe no CRM: vira lead direto
+ *    (etapa Novo; sem resposta em 3 dias vai sozinho para Perdidos). Numero ja
+ *    no CRM ou na lista de ignorados: nada novo.
  * Nunca responde a pessoa. So numeros brasileiros. Falha aqui nao trava o webhook.
  */
 
@@ -244,6 +245,13 @@ async function registrarOrganico(numero: string, nomePerfil: string, chaveNumero
         ...(contato.status === "PENDENTE" && contato.nome.startsWith("WhatsApp · ") && nomePerfil ? { nome: nomePerfil } : {}),
       },
     });
+    // Continua conversando: o lead fica "vivo" (nao vai para Perdidos).
+    if (contato.leadId) {
+      await prisma.lead.updateMany({
+        where: { id: contato.leadId, etapa: { notIn: ["Convertido", "Perdido"] } },
+        data: { ultimaMensagemEm: agora },
+      });
+    }
     return `orgânico: contato já registrado (${contato.status.toLowerCase()})`;
   }
 
@@ -254,17 +262,41 @@ async function registrarOrganico(numero: string, nomePerfil: string, chaveNumero
   }
   if (lead || cliente) return `orgânico: já está no CRM (${cliente?.nome ?? lead?.nome})`;
 
+  // Numero novo: vira lead direto (etapa Novo). Sem resposta em 3 dias, vai
+  // sozinho para Perdidos. O registro do contato evita criar duas vezes.
   const telefone = telefoneDoWhatsapp(numero);
   const nome = nomePerfil || `WhatsApp · ${telefone}`;
   try {
     await prisma.contatoWhatsapp.create({
-      data: { chave: chaveNumero, telefone, nome, primeiraMensagemEm: agora, ultimaMensagemEm: agora },
+      data: { chave: chaveNumero, telefone, nome, primeiraMensagemEm: agora, ultimaMensagemEm: agora, status: "VIROU_LEAD" },
     });
   } catch {
     return "orgânico: contato já registrado"; // duas mensagens ao mesmo tempo
   }
-  await avisar("Novo contato no WhatsApp", `Novo contato no WhatsApp: ${nome} — confirmar`, "/marketing", `contato-${chaveNumero}`);
-  return `orgânico: novo contato para confirmar (${nome})`;
+  const criado = await prisma.$transaction(async (tx) => {
+    const novo = await tx.lead.create({
+      data: {
+        nome,
+        telefone,
+        origem: ORIGEM_WHATSAPP_ORGANICO,
+        etapa: "Novo",
+        valorPrevisto: 0,
+        chamouWhatsapp: "Chamou",
+        primeiraMensagemEm: agora,
+        ultimaMensagemEm: agora,
+        ultimoContatoEm: agora,
+      },
+      select: { id: true },
+    });
+    await tx.leadInteracao.create({
+      data: { leadId: novo.id, tipo: "Criação", descricao: "Chamou no WhatsApp sem anúncio (orgânico). Lead criado automaticamente." },
+    });
+    await tx.contatoWhatsapp.update({ where: { chave: chaveNumero }, data: { leadId: novo.id } });
+    return novo;
+  });
+  await ajustarValorPrevistoDoLead(criado.id).catch(() => undefined);
+  await avisar("Novo contato no WhatsApp", `Novo lead (WhatsApp orgânico): ${nome}`, "/marketing", `contato-${chaveNumero}`);
+  return `orgânico: virou lead (${nome})`;
 }
 
 /**
