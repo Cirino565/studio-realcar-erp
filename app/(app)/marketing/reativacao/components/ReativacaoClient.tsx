@@ -186,6 +186,12 @@ export default function ReativacaoClient({ dados, podeGerenciar }: Props) {
                 (ainda quentes, para retorno direto) e entram sozinhos quando completarem {dados.diasEsfriar} dias.{" "}
               </>
             ) : null}
+            {dados.foraDaLista.jaCliente > 0 ? (
+              <>
+                <strong>{dados.foraDaLista.jaCliente}</strong> já foram atendidas alguma vez (já são clientes; faltas e
+                retornos ficam com as mensagens de retorno).{" "}
+              </>
+            ) : null}
             Convertidos não entram, porque já são clientes.
           </p>
         ) : null}

@@ -123,7 +123,11 @@ export async function enviarUltimasChamadasLead(agora: Date = new Date()) {
     prisma.atendimentoIaConversa.findMany({ where: { chave: { in: chaves } }, select: { chave: true, nomePerfil: true } }),
     clienteIds.length > 0
       ? prisma.agendamento.findMany({
-          where: { clienteId: { in: clienteIds }, data: { gte: agora }, status: { notIn: ["Cancelado", "Faltou"] } },
+          // Horario marcado para frente OU ja atendida alguma vez (ja e cliente).
+          where: {
+            clienteId: { in: clienteIds },
+            OR: [{ data: { gte: agora }, status: { notIn: ["Cancelado", "Faltou"] } }, { status: "Atendido" }],
+          },
           select: { clienteId: true },
         })
       : Promise.resolve([] as { clienteId: number }[]),

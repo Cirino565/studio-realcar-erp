@@ -64,7 +64,7 @@ export type DadosReativacao = {
   enviadas: ItemEnviado[];
   resumo: { enviadas: number; responderam: number; voltaram: number; enviadasHoje: number };
   // Por que nem todo Perdido aparece na lista.
-  foraDaLista: { perdidos: number; semTelefone: number; comHorario: number; jaEnviados: number; recentes: number };
+  foraDaLista: { perdidos: number; semTelefone: number; comHorario: number; jaEnviados: number; recentes: number; jaCliente: number };
   limiteDiario: number;
   /** So aparece quem foi perdido ha mais de tantos dias (ja esfriou). */
   diasEsfriar: number;
@@ -98,6 +98,12 @@ export async function carregarReativacao(filtros: FiltrosReativacao): Promise<Da
   const jaEsfriou: Prisma.LeadWhereInput = { OR: [{ perdidoEm: null }, { perdidoEm: { lte: corteEsfriou } }] };
 
   // Quem pode receber: perdido ha mais de X dias, com telefone, nunca recebeu e sem horario marcado.
+  // Ja foi atendida alguma vez = ja e cliente (falta num retorno, por exemplo,
+  // nao e "lead perdido"): nao recebe a mensagem de reativacao.
+  const jaCliente: Prisma.LeadWhereInput = {
+    cliente: { is: { agendamentos: { some: { status: "Atendido" } } } },
+  };
+
   const base: Prisma.LeadWhereInput = {
     etapa: "Perdido",
     reativacaoEnviadaEm: null,
@@ -111,6 +117,7 @@ export async function carregarReativacao(filtros: FiltrosReativacao): Promise<Da
           is: { agendamentos: { some: { data: { gt: agora }, status: { notIn: ["Cancelado", "Faltou"] } } } },
         },
       },
+      jaCliente,
     ],
   };
 
@@ -119,7 +126,7 @@ export async function carregarReativacao(filtros: FiltrosReativacao): Promise<Da
     cliente: { is: { agendamentos: { some: { data: { gt: agora }, status: { notIn: ["Cancelado", "Faltou"] } } } } },
   };
 
-  const [foraPerdidos, foraSemTelefone, foraComHorario, foraJaEnviados, foraRecentes] = await Promise.all([
+  const [foraPerdidos, foraSemTelefone, foraComHorario, foraJaEnviados, foraRecentes, foraJaCliente] = await Promise.all([
     prisma.lead.count({ where: { etapa: "Perdido" } }),
     prisma.lead.count({ where: { etapa: "Perdido", ...semTelefone } }),
     prisma.lead.count({ where: { AND: [{ etapa: "Perdido", reativacaoEnviadaEm: null }, { NOT: semTelefone }, comHorarioFuturo] } }),
@@ -127,6 +134,7 @@ export async function carregarReativacao(filtros: FiltrosReativacao): Promise<Da
     prisma.lead.count({
       where: { etapa: "Perdido", reativacaoEnviadaEm: null, perdidoEm: { gt: corteEsfriou }, NOT: semTelefone },
     }),
+    prisma.lead.count({ where: { AND: [{ etapa: "Perdido", reativacaoEnviadaEm: null }, { NOT: semTelefone }, jaCliente] } }),
   ]);
 
   const [servicosCadastrados, porInteresse, porOrigem, config, enviadasHoje, ultimoEnvio, modelosSalvos] =
@@ -337,6 +345,7 @@ export async function carregarReativacao(filtros: FiltrosReativacao): Promise<Da
         : [],
     resumo: { enviadas: enviadasTodas.length, responderam, voltaram, enviadasHoje },
     foraDaLista: {
+      jaCliente: foraJaCliente,
       perdidos: foraPerdidos,
       semTelefone: foraSemTelefone,
       comHorario: foraComHorario,
