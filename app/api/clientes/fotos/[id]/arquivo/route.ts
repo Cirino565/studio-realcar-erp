@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { canAccess, getCurrentUser } from "@/lib/auth";
-import { downloadDriveFile } from "@/lib/google-drive";
+import { ArquivoNaoEncontradoNoDrive, downloadDriveFile } from "@/lib/google-drive";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -51,7 +51,9 @@ export async function GET(request: Request, context: RouteContext) {
     const driveResponse = await downloadDriveFile(foto.driveFileId);
     const headers = new Headers();
     headers.set("Content-Type", foto.mimeType || "application/octet-stream");
-    headers.set("Cache-Control", "private, no-store, max-age=0");
+    // A foto de um registro nunca muda: o celular guarda e nao baixa de novo
+    // toda vez que abre o prontuario (privado = so no aparelho de quem abriu).
+    headers.set("Cache-Control", "private, max-age=604800, immutable");
     headers.set("X-Content-Type-Options", "nosniff");
     // Com ?download=1 o navegador salva o arquivo em vez de so exibir.
     // Sem o parametro, segue funcionando exatamente como antes.
@@ -70,7 +72,11 @@ export async function GET(request: Request, context: RouteContext) {
       headers,
     });
   } catch (error) {
+    if (error instanceof ArquivoNaoEncontradoNoDrive) {
+      return NextResponse.json({ erro: error.message }, { status: 404 });
+    }
     const mensagem = error instanceof Error ? error.message : "Falha ao abrir a foto.";
+    console.error("[fotos] falha ao abrir foto", fotoId, mensagem);
     return NextResponse.json({ erro: mensagem }, { status: 502 });
   }
 }

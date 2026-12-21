@@ -8,6 +8,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   Activity,
   AlertTriangle,
+  RefreshCw,
   ChevronDown,
   ClipboardList,
   Download,
@@ -604,9 +605,26 @@ function ImagemDaFoto({
   alt: string;
   className: string;
 }) {
-  const [falhou, setFalhou] = useState(false);
+  // "carregando" -> tenta de novo sozinho 1 vez -> se ainda falhar, pergunta
+  // ao servidor se a foto sumiu do Drive (so ai diz "nao encontrada").
+  const [tentativa, setTentativa] = useState(0);
+  const [situacao, setSituacao] = useState<"ok" | "nao-carregou" | "sumiu">("ok");
 
-  if (falhou) {
+  function quandoFalhar() {
+    if (tentativa === 0) {
+      window.setTimeout(() => setTentativa(1), 1200 + Math.random() * 800);
+      return;
+    }
+    fetch(src, { method: "GET", cache: "no-store" })
+      .then((resposta) => {
+        void resposta.body?.cancel().catch(() => undefined);
+        setSituacao(resposta.status === 404 ? "sumiu" : resposta.ok ? "ok" : "nao-carregou");
+        if (resposta.ok) setTentativa((atual) => atual + 1);
+      })
+      .catch(() => setSituacao("nao-carregou"));
+  }
+
+  if (situacao === "sumiu") {
     return (
       <div className="flex h-full min-h-40 w-full flex-col items-center justify-center gap-2 p-4 text-center text-slate-500 dark:text-slate-300">
         <AlertTriangle className="size-6 text-amber-500" />
@@ -618,15 +636,33 @@ function ImagemDaFoto({
     );
   }
 
+  if (situacao === "nao-carregou") {
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setSituacao("ok");
+          setTentativa((atual) => atual + 1);
+        }}
+        className="flex h-full min-h-40 w-full flex-col items-center justify-center gap-2 p-4 text-center text-slate-500 dark:text-slate-300"
+      >
+        <RefreshCw className="size-6 text-violet-500" />
+        <p className="text-sm font-semibold">A foto não carregou agora</p>
+        <p className="text-xs">Toque para tentar de novo.</p>
+      </button>
+    );
+  }
+
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src={src}
+      key={tentativa}
+      src={tentativa === 0 ? src : `${src}${src.includes("?") ? "&" : "?"}t=${tentativa}`}
       alt={alt}
       loading="lazy"
       decoding="async"
       className={className}
-      onError={() => setFalhou(true)}
+      onError={quandoFalhar}
     />
   );
 }

@@ -61,7 +61,22 @@ export function isGoogleDriveConfigured() {
   );
 }
 
-async function requestAccessToken(forceRefresh = false) {
+// Varias fotos abrindo ao mesmo tempo (celular abre a galeria inteira): uma
+// renovacao do acesso so, em vez de uma por foto.
+let renovacaoEmAndamento: Promise<string> | null = null;
+
+async function requestAccessToken(forceRefresh = false): Promise<string> {
+  if (!forceRefresh && renovacaoEmAndamento) return renovacaoEmAndamento;
+  const pedido = pedirAccessToken(forceRefresh);
+  renovacaoEmAndamento = pedido;
+  try {
+    return await pedido;
+  } finally {
+    if (renovacaoEmAndamento === pedido) renovacaoEmAndamento = null;
+  }
+}
+
+async function pedirAccessToken(forceRefresh: boolean) {
   const now = Date.now();
 
   if (
@@ -314,13 +329,30 @@ export async function uploadClienteFotoDrive(input: UploadClienteFotoInput) {
   return (await response.json()) as DriveFileMetadata;
 }
 
+export class ArquivoNaoEncontradoNoDrive extends Error {}
+
 export async function downloadDriveFile(fileId: string) {
   const url = new URL(`${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}`);
   url.searchParams.set("alt", "media");
 
-  const response = await driveFetch(url.toString());
+  // O Google as vezes recusa por excesso de pedidos de uma vez (muitas fotos
+  // abrindo juntas no celular). Tenta de novo, com uma pausa curta.
+  let response = await driveFetch(url.toString());
+  for (let tentativa = 1; tentativa <= 2 && deveTentarDeNovo(response.status); tentativa += 1) {
+    await response.body?.cancel().catch(() => undefined);
+    await new Promise((resolver) => setTimeout(resolver, 400 * tentativa + Math.random() * 300));
+    response = await driveFetch(url.toString());
+  }
+  if (response.status === 404) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new ArquivoNaoEncontradoNoDrive("O arquivo não existe mais no Google Drive.");
+  }
   await assertDriveResponse(response, "Falha ao abrir arquivo do Google Drive");
   return response;
+}
+
+function deveTentarDeNovo(status: number) {
+  return status === 403 || status === 429 || status >= 500;
 }
 
 async function setDriveFileTrashed(fileId: string, trashed: boolean) {
