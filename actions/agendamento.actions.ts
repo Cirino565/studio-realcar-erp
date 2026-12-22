@@ -343,6 +343,56 @@ async function religarLeadAoNovoHorarioNoTx(
   });
 }
 
+/** Perdido ha no maximo este tempo ainda volta sozinho quando marca horario. */
+const DIAS_PERDIDO_VOLTA_PELA_AGENDA = 60;
+
+/**
+ * Lead encerrado como Perdido (nos ultimos 60 dias) que voltou e marcou pela
+ * Agenda: reabre o lead para ele seguir para "Agendado" ligado a este horario
+ * (assim a venda conta para a campanha de onde ele veio). So se a pessoa nao
+ * tiver outro lead em aberto.
+ */
+async function reabrirPerdidoRecenteNoTx(tx: Prisma.TransactionClient, clienteId: number) {
+  const cliente = await tx.cliente.findUnique({
+    where: { id: clienteId },
+    select: { telefone: true, whatsapp: true },
+  });
+  const chaves = [chaveTelefone(cliente?.whatsapp), chaveTelefone(cliente?.telefone)].filter(
+    (chave) => chave.length === 10,
+  );
+  const daPessoa: Prisma.LeadWhereInput[] = [
+    { clienteId },
+    ...chaves.map((chave) => ({ clienteId: null, telefone: { endsWith: chave.slice(-4) } })),
+  ];
+  const mesmaPessoa = (lead: { clienteId: number | null; telefone: string | null }) =>
+    lead.clienteId === clienteId || chaves.includes(chaveTelefone(lead.telefone));
+
+  const abertos = await tx.lead.findMany({
+    where: { etapa: { notIn: ["Convertido", "Perdido"] }, OR: daPessoa },
+    select: { clienteId: true, telefone: true },
+    take: 20,
+  });
+  if (abertos.some(mesmaPessoa)) return;
+
+  const corte = new Date(Date.now() - DIAS_PERDIDO_VOLTA_PELA_AGENDA * 86_400_000);
+  const perdidos = await tx.lead.findMany({
+    where: { etapa: "Perdido", perdidoEm: { gte: corte }, OR: daPessoa },
+    select: { id: true, clienteId: true, telefone: true },
+    orderBy: { perdidoEm: "desc" },
+    take: 20,
+  });
+  const lead = perdidos.find(mesmaPessoa);
+  if (!lead) return;
+
+  await tx.lead.update({
+    where: { id: lead.id },
+    data: { etapa: "Aguardando resposta", motivoPerda: null },
+  });
+  await tx.leadInteracao.create({
+    data: { leadId: lead.id, tipo: "Contato", descricao: "Estava em Perdido e marcou horário pela Agenda: lead reaberto." },
+  });
+}
+
 /**
  * A pessoa ja era lead (chamou no WhatsApp, anuncio...) e foi cadastrada como
  * cliente direto pela Agenda: liga o lead em aberto do mesmo telefone a esta
@@ -1094,6 +1144,7 @@ export async function criarAgendamento(
 
     // Lead que tinha desmarcado/faltado (ou ainda nao tinha marcado) volta
     // sozinho para "Agendado", ligado a este novo horario.
+    await reabrirPerdidoRecenteNoTx(tx, clienteId!);
     await ligarLeadDoTelefoneNoTx(tx, clienteId!);
     await religarLeadAoNovoHorarioNoTx(tx, clienteId!, {
       data: datas[0],

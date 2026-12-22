@@ -35,6 +35,7 @@ import {
   UserCheck,
   UsersRound,
   X,
+  RefreshCw,
 } from "lucide-react";
 
 import { buscarDisponibilidadeAgenda } from "@/actions/agendamento.actions";
@@ -58,6 +59,7 @@ import {
   excluirCampanha,
   excluirLead,
   marcarLeadPerdido,
+  reabrirLeadPerdido,
   registrarContatoLead,
   registrarCustoCampanha,
   registrarObservacaoLead,
@@ -4350,6 +4352,17 @@ function LeadDetailsModal({
     });
   }
 
+  function trazerDeVolta() {
+    startTransition(async () => {
+      try {
+        await reabrirLeadPerdido(leadId);
+        onUpdated();
+      } catch (error) {
+        setErro(error instanceof Error ? error.message : "Não foi possível trazer o lead de volta.");
+      }
+    });
+  }
+
   function adicionarNota() {
     startTransition(async () => {
       try {
@@ -4411,6 +4424,18 @@ function LeadDetailsModal({
             <section className="rounded-3xl border border-white/[0.10] bg-white/[0.055] p-4">
               <h4 className="font-semibold text-white">Próxima ação</h4>
               <div className="mt-3 grid gap-3"><Input label="Próximo contato" type="date" value={followUp} onChange={setFollowUp} /><Button type="button" variant="outline" onClick={salvarFollowUp} disabled={pending}><Clock3 className="size-4" />Salvar follow-up</Button></div>
+            </section>
+          ) : null}
+
+          {podeGerenciarMarketing && lead.etapa === "Perdido" ? (
+            <section className="rounded-3xl border border-violet-300/20 bg-violet-400/[0.08] p-4">
+              <h4 className="font-semibold text-white">Voltou a conversar?</h4>
+              <p className="mt-1 text-xs leading-5 text-slate-400">
+                Traz este lead de volta para o funil (Aguardando resposta). Depois é só tocar em Agendar.
+              </p>
+              <Button type="button" onClick={trazerDeVolta} disabled={pending} className="mt-3 w-full">
+                <RefreshCw className="size-4" />Trazer de volta
+              </Button>
             </section>
           ) : null}
 

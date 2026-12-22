@@ -484,6 +484,21 @@ function chamouWhatsappSeAindaNaoMarcado(chamouAtual: string) {
   return chamouAtual === "A verificar" ? { chamouWhatsapp: "Chamou" } : {};
 }
 
+/** Lead em Perdido que voltou a conversar: volta para o funil. */
+export async function reabrirLeadPerdido(id: number) {
+  await requirePermission("marketing.gerenciar");
+  const reaberto = await prisma.lead.updateMany({
+    where: { id, etapa: "Perdido" },
+    data: { etapa: "Aguardando resposta", motivoPerda: null, proximoContatoEm: new Date() },
+  });
+  if (reaberto.count > 0) {
+    await prisma.leadInteracao.create({
+      data: { leadId: id, tipo: "Contato", descricao: "Trazido de volta do Perdido para Aguardando resposta." },
+    });
+  }
+  revalidatePath("/marketing");
+}
+
 export async function atualizarEtapaLead(id: number, etapa: LeadEtapa) {
   await requirePermission("marketing.gerenciar");
 
