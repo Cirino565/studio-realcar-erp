@@ -7,9 +7,13 @@ import { useState, useTransition } from "react";
 import { salvarAtendenteVirtual, voltarAResponderTodas } from "@/actions/atendimento-ia.actions";
 import { guardarInstrucoes, lerInstrucoes, SECOES_IA, type InstrucoesIa } from "@/lib/instrucoes-ia";
 
+import PerguntasEnsinadas, { type PerguntaEnsinada } from "./PerguntasEnsinadas";
+
 export type AtendenteVirtualView = {
   ativo: boolean;
   instrucoes: string;
+  /** Perguntas e respostas ensinadas pela equipe. */
+  perguntas: PerguntaEnsinada[];
   /** Horarios que ela oferece ("09:00, 11:00, ..."). */
   horarios: string;
   /** desligado | teste | ligado (variavel ATENDIMENTO_IA do Railway). */
@@ -174,6 +178,8 @@ export default function AtendenteVirtual({ dados }: { dados: AtendenteVirtualVie
         {aviso ? <span className="text-xs font-semibold text-emerald-300">{aviso}</span> : null}
         {erro ? <span className="text-xs font-semibold text-rose-300">{erro}</span> : null}
       </div>
+
+      <PerguntasEnsinadas iniciais={dados.perguntas} />
     </section>
   );
 }

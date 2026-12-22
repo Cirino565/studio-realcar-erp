@@ -1,4 +1,5 @@
 import { requirePagePermission } from "@/lib/auth";
+import { lerEnsinadas } from "@/lib/conhecimento-ia";
 import { prisma } from "@/lib/prisma";
 import { modoAtendimentoIa } from "@/lib/whatsapp-api";
 import { MAX_POR_MES, respostasNoMes } from "@/lib/atendimento-ia";
@@ -116,6 +117,7 @@ export default async function ConfiguracoesPage() {
   const atendenteVirtual = {
     ativo: configIa?.atendimentoIaAtivo ?? true,
     instrucoes: configIa?.atendimentoIaInstrucoes ?? "",
+    perguntas: lerEnsinadas(configIa?.atendimentoIaInstrucoes),
     horarios: (configIa?.atendimentoIaHorarios ?? "09:00,11:00,14:00,16:00,18:00").split(",").join(", "),
     modoServidor: modoAtendimentoIa(),
     respostasHoje,

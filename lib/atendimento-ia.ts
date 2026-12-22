@@ -5,7 +5,7 @@ import { acharPorTelefone } from "@/lib/lead-anuncio-whatsapp";
 import { calcularHorariosLivresSemana } from "@/lib/horarios-livres-semana";
 import { diaParaCliente, horaFalada, juntarComOu, type PeriodoHorario } from "@/lib/horarios-livres";
 import { servicoDoInteresse } from "@/lib/procedimento-do-interesse";
-import { textoDoConhecimento } from "@/lib/conhecimento-ia";
+import { lerEnsinadas, textoDoConhecimento, type Item as ItemConhecimento } from "@/lib/conhecimento-ia";
 import { instrucoesParaIa, lerInstrucoes } from "@/lib/instrucoes-ia";
 import { enviarTextoWhatsapp, finalTelefone, modoAtendimentoIa } from "@/lib/whatsapp-api";
 
@@ -371,7 +371,8 @@ async function responderAgora(chave: string, agora: Date): Promise<string> {
     nomePerfil: conversa.nomePerfil,
   });
 
-  let resultado = await conversarComIa(sistema, historico, contexto.procedimentos, agora);
+  const ensinadas = lerEnsinadas(config?.atendimentoIaInstrucoes);
+  let resultado = await conversarComIa(sistema, historico, contexto.procedimentos, agora, ensinadas);
   // A IA quis ficar quieta, mas a cliente nao mandou so um "ok/obrigada":
   // pergunta de novo, deixando claro que precisa responder.
   if (
@@ -385,6 +386,7 @@ async function responderAgora(chave: string, agora: Date): Promise<string> {
       historico,
       contexto.procedimentos,
       agora,
+      ensinadas,
     );
   }
   if (!resultado.ok) {
@@ -932,6 +934,7 @@ async function conversarComIa(
   historico: { autor: string; texto: string; createdAt?: Date }[],
   procedimentos: Procedimento[],
   agora: Date,
+  ensinadas: ItemConhecimento[] = [],
 ): Promise<{ ok: true; texto: string; passar: PassarParaEquipe | null } | { ok: false; erro: string }> {
   const chave = process.env.ANTHROPIC_API_KEY;
   if (!chave) return { ok: false, erro: "sem chave" };
@@ -1001,7 +1004,7 @@ async function conversarComIa(
     const resultados: Bloco[] = [];
     for (const uso of usos) {
       if (uso.name === "buscar_base_do_studio") {
-        resultados.push({ type: "tool_result", tool_use_id: uso.id, content: textoDoConhecimento(txt(uso.input?.pergunta)) });
+        resultados.push({ type: "tool_result", tool_use_id: uso.id, content: textoDoConhecimento(txt(uso.input?.pergunta), ensinadas) });
       } else if (uso.name === "ver_horarios_livres") {
         const conteudo = await horariosLivresTexto(uso.input ?? {}, procedimentos, agora).catch(
           () => "Não consegui ver a agenda agora: diga que a equipe passa os horários.",

@@ -3,12 +3,14 @@
 import { revalidatePath } from "next/cache";
 
 import { requirePermission } from "@/lib/auth";
+import { juntarEnsinadas, lerEnsinadas, limparEnsinadas, MAX_ENSINADAS } from "@/lib/conhecimento-ia";
+import { guardarInstrucoes, lerInstrucoes } from "@/lib/instrucoes-ia";
 import { prisma } from "@/lib/prisma";
 
 /** Configuracoes > Mensagens > Atendente virtual: liga/desliga e instrucoes. */
 export async function salvarAtendenteVirtual(dados: { ativo: boolean; instrucoes: string; horarios?: string }) {
   const usuario = await requirePermission("configuracoes.gerenciar");
-  const instrucoes = String(dados.instrucoes ?? "").trim().slice(0, 15000) || null;
+  const instrucoesNovas = String(dados.instrucoes ?? "").trim().slice(0, 15000);
   const ativo = Boolean(dados.ativo);
   const horarios =
     dados.horarios === undefined
@@ -19,7 +21,13 @@ export async function salvarAtendenteVirtual(dados: { ativo: boolean; instrucoes
           .filter(Boolean)
           .join(",")
           .slice(0, 200);
-  const existente = await prisma.configuracaoClinica.findFirst({ select: { id: true } });
+  const existente = await prisma.configuracaoClinica.findFirst({ select: { id: true, atendimentoIaInstrucoes: true } });
+  // As perguntas ensinadas ficam no mesmo texto: salvar as instrucoes nao apaga elas.
+  const ensinadas = lerEnsinadas(existente?.atendimentoIaInstrucoes);
+  const instrucoes =
+    (ensinadas.length && instrucoesNovas.startsWith("{")
+      ? juntarEnsinadas(instrucoesNovas, ensinadas)
+      : instrucoesNovas) || null;
   if (existente) {
     await prisma.configuracaoClinica.update({
       where: { id: existente.id },
@@ -44,6 +52,33 @@ export async function salvarAtendenteVirtual(dados: { ativo: boolean; instrucoes
   });
   revalidatePath("/configuracoes");
   return { ok: true as const };
+}
+
+/** Configuracoes > Mensagens > Ensinar a atendente: perguntas e respostas da equipe. */
+export async function salvarPerguntasEnsinadas(lista: { p: string; r: string }[]) {
+  const usuario = await requirePermission("configuracoes.gerenciar");
+  const perguntas = limparEnsinadas(Array.isArray(lista) ? lista.slice(0, MAX_ENSINADAS) : []);
+  const existente = await prisma.configuracaoClinica.findFirst({ select: { id: true, atendimentoIaInstrucoes: true } });
+  // Mantem as instrucoes como estao (texto antigo vira JSON sem perder nada).
+  const base = guardarInstrucoes(lerInstrucoes(existente?.atendimentoIaInstrucoes));
+  const texto = juntarEnsinadas(base, perguntas);
+  if (existente) {
+    await prisma.configuracaoClinica.update({ where: { id: existente.id }, data: { atendimentoIaInstrucoes: texto } });
+  } else {
+    await prisma.configuracaoClinica.create({ data: { atendimentoIaInstrucoes: texto } });
+  }
+  await prisma.auditoria.create({
+    data: {
+      modulo: "Configurações",
+      acao: "Atendente virtual: perguntas ensinadas",
+      entidade: "ConfiguracaoClinica",
+      entidadeId: String(existente?.id ?? ""),
+      usuario: usuario.email,
+      detalhes: `${perguntas.length} pergunta(s) ensinada(s).`,
+    },
+  });
+  revalidatePath("/configuracoes");
+  return { ok: true as const, quantas: perguntas.length };
 }
 
 /** Tira as pausas de 12 horas: a atendente volta a responder todas as conversas. */
