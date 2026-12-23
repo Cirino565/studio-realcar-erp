@@ -1,0 +1,522 @@
+import { prisma } from "@/lib/prisma";
+import { buscarAtribuicaoPaga, leadTeveCliquePago, movimentoEhDeCliquePago } from "@/lib/atribuicao-campanha";
+import { custoDoAtendimento } from "@/lib/custo-atendimento";
+import { entradaEhSinal } from "@/lib/receita-campanha";
+import {
+  calcularMetricasPeriodo,
+  gastoBateComGoogle,
+  hojeNoFuso,
+  limitesDoPeriodo,
+  somarDias,
+  type MovimentosCampanha,
+} from "@/app/(app)/marketing/periodo";
+
+/*
+ * Alerta de anuncio que esta dando prejuizo (Painel do Dono e resumo de
+ * segunda no WhatsApp). Olha os ultimos 14 dias de cada campanha ATIVA:
+ *  - vermelho "Pause este anuncio": anuncio por cliente paga passou do limite
+ *    da campanha, ou a sobra com tudo (anuncio, taxas e custo dos
+ *    atendimentos) ficou negativa;
+ *  - vermelho "Gastou e ninguem fechou": mais de R$ 150 sem cliente paga;
+ *  - amarelo "Resultado depende de 1 cliente": uma pessoa trouxe mais da
+ *    metade do que a campanha trouxe (mostra quanto daria sem ela);
+ *  - amarelo "Chegando no limite": anuncio por cliente acima de 80% do limite.
+ * So conta cliente do clique pago (sem as organicas) e o gasto real com
+ * impostos (Meta e Google). Calcula UMA vez por dia (fica guardado na memoria
+ * do servidor; muda na hora quando alguem troca o limite ou a campanha).
+ */
+
+export const LIMITE_PADRAO_POR_CLIENTE = 130;
+export const DIAS_DO_ALERTA = 14;
+const GASTO_SEM_CLIENTE = 150;
+const PERTO_DO_LIMITE = 0.8;
+/** O gasto do Google so e conferido a partir daqui (o historico vem desde junho). */
+const DESDE_GOOGLE = "2026-06-01";
+
+export type NivelAlerta = "vermelho" | "amarelo";
+
+export type AlertaAnuncio = {
+  campanhaId: number;
+  campanha: string;
+  nivel: NivelAlerta;
+  titulo: string;
+  motivo: string;
+};
+
+export type SituacaoCampanha = "ok" | "atencao" | "pausar" | "sem-gasto";
+
+export type NumerosCampanha = {
+  gasto: number;
+  clientes: number;
+  custoPorCliente: number | null;
+  resultado: number;
+  agendadas: number;
+};
+
+export type ResumoCampanhaAlerta = NumerosCampanha & {
+  campanhaId: number;
+  nome: string;
+  canal: string;
+  limite: number;
+  situacao: SituacaoCampanha;
+  /** Campanha do Google cujo gasto no CRM nao bate com o que o Google mandou. */
+  googleIncompleto: boolean;
+  alertas: AlertaAnuncio[];
+};
+
+export type AlertasAnuncios = {
+  calculadoEm: string;
+  de: string;
+  ate: string;
+  campanhas: ResumoCampanhaAlerta[];
+  alertas: AlertaAnuncio[];
+};
+
+declare global {
+  var __alertasAnuncios: { dia: string; dados: AlertasAnuncios } | undefined;
+}
+
+/** Os alertas de hoje (calcula na primeira vez do dia e guarda). */
+export async function obterAlertasAnuncios(agora: Date = new Date()): Promise<AlertasAnuncios> {
+  const hoje = hojeNoFuso(agora);
+  const guardado = globalThis.__alertasAnuncios;
+  if (guardado && guardado.dia === hoje) return guardado.dados;
+  const dados = await calcularAlertasAnuncios(agora);
+  globalThis.__alertasAnuncios = { dia: hoje, dados };
+  return dados;
+}
+
+/** Limite ou campanha mudou: a proxima tela recalcula. */
+export function esquecerAlertasAnuncios() {
+  globalThis.__alertasAnuncios = undefined;
+}
+
+export function formatarReais(valor: number) {
+  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(valor);
+}
+
+/** Limite de cada campanha (coluna nova: lida direto do banco). */
+export async function limitesDasCampanhas(): Promise<Map<number, number | null>> {
+  const linhas = await prisma
+    .$queryRaw<Array<{ id: number; limite: number | null }>>`SELECT "id", "limiteAnuncioPorCliente" AS "limite" FROM "CampanhaMarketing"`
+    .catch(() => [] as Array<{ id: number; limite: number | null }>);
+  return new Map(linhas.map((linha) => [Number(linha.id), linha.limite == null ? null : Number(linha.limite)]));
+}
+
+export function limiteDaCampanha(valor: number | null | undefined) {
+  return valor != null && valor > 0 ? valor : LIMITE_PADRAO_POR_CLIENTE;
+}
+
+export type DadosJanela = {
+  movimentos: MovimentosCampanha;
+  leads: Array<{ campanhaId: number | null; etapa: string; createdAt: Date; cliquePago: boolean }>;
+  clientes: Array<{ id: number; campanhaAquisicaoId: number | null; createdAt: Date; porIndicacao: boolean }>;
+  /** Por campanha e cliente: o que a pessoa trouxe (bruto, liquido e custo do atendimento). */
+  vendasPorCliente: Array<{
+    campanhaId: number;
+    clienteId: number | null;
+    data: Date;
+    bruto: number;
+    liquido: number;
+    custo: number;
+  }>;
+  nomes: Map<number, string>;
+};
+
+export async function calcularAlertasAnuncios(agora: Date = new Date()): Promise<AlertasAnuncios> {
+  return (await calcularComDados(agora)).alertas;
+}
+
+async function calcularComDados(
+  agora: Date,
+): Promise<{ alertas: AlertasAnuncios; dados: DadosJanela | null }> {
+  const hoje = hojeNoFuso(agora);
+  const de = somarDias(hoje, -(DIAS_DO_ALERTA - 1));
+  const [campanhas, limites] = await Promise.all([
+    prisma.campanhaMarketing.findMany({
+      where: { status: "Ativa" },
+      select: { id: true, nome: true, canal: true, googleAdsCampanhaId: true },
+      orderBy: { nome: "asc" },
+    }),
+    limitesDasCampanhas(),
+  ]);
+  if (campanhas.length === 0) {
+    return { alertas: { calculadoEm: agora.toISOString(), de, ate: hoje, campanhas: [], alertas: [] }, dados: null };
+  }
+
+  // Carrega 14 dias (o resumo da semana usa os ultimos 7 destes).
+  const dados = await carregarJanela(
+    campanhas.map((campanha) => campanha.id),
+    de,
+    hoje,
+  );
+  const googleIncompletos = await conferirGoogle(campanhas, hoje);
+
+  const resumos: ResumoCampanhaAlerta[] = campanhas.map((campanha) => {
+    const limite = limiteDaCampanha(limites.get(campanha.id));
+    const numeros = numerosDaCampanha(campanha.id, de, hoje, dados);
+    const alertas = alertasDaCampanha(campanha, limite, numeros, de, hoje, dados);
+    const googleIncompleto = googleIncompletos.has(campanha.id);
+    return {
+      campanhaId: campanha.id,
+      nome: campanha.nome,
+      canal: campanha.canal,
+      limite,
+      ...numeros,
+      situacao: alertas.some((alerta) => alerta.nivel === "vermelho")
+        ? "pausar"
+        : alertas.length > 0
+          ? "atencao"
+          : numeros.gasto > 0
+            ? "ok"
+            : "sem-gasto",
+      googleIncompleto,
+      alertas,
+    };
+  });
+
+  const alertas = resumos
+    .flatMap((resumo) => resumo.alertas)
+    .sort((a, b) => (a.nivel === b.nivel ? 0 : a.nivel === "vermelho" ? -1 : 1));
+  return { alertas: { calculadoEm: agora.toISOString(), de, ate: hoje, campanhas: resumos, alertas }, dados };
+}
+
+export type LinhaDaSemana = NumerosCampanha & {
+  nome: string;
+  situacao: SituacaoCampanha;
+  alertas: AlertaAnuncio[];
+  googleIncompleto: boolean;
+};
+
+/**
+ * Resumo da semana passada (segunda a domingo) de cada campanha ativa, com a
+ * situacao dos ultimos 14 dias. Recalcula na hora e ja guarda como os
+ * alertas do dia.
+ */
+export async function resumoDaSemana(agora: Date = new Date()): Promise<{ de: string; ate: string; linhas: LinhaDaSemana[] }> {
+  const hoje = hojeNoFuso(agora);
+  const de = somarDias(hoje, -7);
+  const ate = somarDias(hoje, -1);
+  const { alertas, dados } = await calcularComDados(agora);
+  globalThis.__alertasAnuncios = { dia: hoje, dados: alertas };
+  const linhas = alertas.campanhas.map((campanha) => ({
+    ...(dados ? numerosDaCampanha(campanha.campanhaId, de, ate, dados) : { gasto: 0, clientes: 0, custoPorCliente: null, resultado: 0, agendadas: 0 }),
+    nome: campanha.nome,
+    situacao: campanha.situacao,
+    alertas: campanha.alertas,
+    googleIncompleto: campanha.googleIncompleto,
+  }));
+  return { de, ate, linhas };
+}
+
+/** Numeros de uma campanha num intervalo de dias (dentro da janela carregada). */
+export function numerosDaCampanha(campanhaId: number, de: string, ate: string, dados: DadosJanela): NumerosCampanha {
+  const { inicio, fim } = limitesDoPeriodo(de, ate);
+  const m = calcularMetricasPeriodo({
+    campanhaId,
+    inicio,
+    fim,
+    movimentos: dados.movimentos,
+    leads: dados.leads,
+    clientes: dados.clientes,
+  });
+  const gasto = arredondar(m.custoReal);
+  return {
+    gasto,
+    clientes: m.clientes,
+    custoPorCliente: m.clientes > 0 ? arredondar(m.custoReal / m.clientes) : null,
+    resultado: arredondar(m.resultado),
+    agendadas: m.agendadas,
+  };
+}
+
+export function alertasDaCampanha(
+  campanha: { id: number; nome: string },
+  limite: number,
+  n: NumerosCampanha,
+  de: string,
+  ate: string,
+  dados: DadosJanela,
+): AlertaAnuncio[] {
+  const base = { campanhaId: campanha.id, campanha: campanha.nome };
+  const reais = formatarReais;
+  const lista: AlertaAnuncio[] = [];
+
+  if (n.clientes === 0) {
+    if (n.gasto > GASTO_SEM_CLIENTE) {
+      lista.push({
+        ...base,
+        nivel: "vermelho",
+        titulo: "Gastou e ninguém fechou",
+        motivo: `${reais(n.gasto)} de anúncio em ${DIAS_DO_ALERTA} dias e nenhuma cliente paga${
+          n.agendadas > 0 ? ` (${n.agendadas} agendada${n.agendadas === 1 ? "" : "s"}, ainda sem pagar)` : ""
+        }.`,
+      });
+    }
+    return lista;
+  }
+
+  const porCliente = n.custoPorCliente ?? 0;
+  const passouLimite = porCliente > limite;
+  const sobraNegativa = n.gasto > 0 && n.resultado < 0;
+  if (passouLimite || sobraNegativa) {
+    const partes: string[] = [];
+    if (passouLimite) partes.push(`cada cliente custou ${reais(porCliente)} de anúncio (seu limite é ${reais(limite)})`);
+    if (sobraNegativa) partes.push(`depois do anúncio, das taxas e do custo dos atendimentos faltaram ${reais(Math.abs(n.resultado))}`);
+    lista.push({
+      ...base,
+      nivel: "vermelho",
+      titulo: "Pause este anúncio",
+      motivo: `${primeiraMaiuscula(partes.join("; e "))}. Foram ${reais(n.gasto)} de anúncio e ${n.clientes} cliente${
+        n.clientes === 1 ? "" : "s"
+      } em ${DIAS_DO_ALERTA} dias.`,
+    });
+    return lista;
+  }
+
+  // Uma pessoa trouxe mais da metade: o "lucro" pode ser sorte.
+  const dependencia = maiorCliente(campanha.id, de, ate, dados);
+  if (dependencia && n.clientes >= 1) {
+    const semEla = arredondar(n.resultado - (dependencia.liquido - dependencia.custo));
+    lista.push({
+      ...base,
+      nivel: "amarelo",
+      titulo: "Resultado depende de 1 cliente",
+      motivo: `${dependencia.nome} trouxe ${reais(dependencia.bruto)} de ${reais(dependencia.total)} (mais da metade). Com tudo sobrou ${reais(
+        n.resultado,
+      )}; sem ${dependencia.nome} daria ${reais(semEla)}.`,
+    });
+  }
+
+  if (porCliente > limite * PERTO_DO_LIMITE) {
+    lista.push({
+      ...base,
+      nivel: "amarelo",
+      titulo: "Chegando no limite",
+      motivo: `Cada cliente está custando ${reais(porCliente)} de anúncio; o seu limite é ${reais(limite)}.`,
+    });
+  }
+  return lista;
+}
+
+function maiorCliente(campanhaId: number, de: string, ate: string, dados: DadosJanela) {
+  const { inicio, fim } = limitesDoPeriodo(de, ate);
+  const porCliente = new Map<number, { bruto: number; liquido: number; custo: number }>();
+  let total = 0;
+  for (const item of dados.vendasPorCliente) {
+    const tempo = item.data.getTime();
+    if (item.campanhaId !== campanhaId || tempo < inicio || tempo > fim) continue;
+    total += item.bruto;
+    if (item.clienteId == null) continue;
+    const atual = porCliente.get(item.clienteId) ?? { bruto: 0, liquido: 0, custo: 0 };
+    atual.bruto += item.bruto;
+    atual.liquido += item.liquido;
+    atual.custo += item.custo;
+    porCliente.set(item.clienteId, atual);
+  }
+  let maior: { clienteId: number; bruto: number; liquido: number; custo: number } | null = null;
+  for (const [clienteId, valores] of porCliente) {
+    if (!maior || valores.bruto > maior.bruto) maior = { clienteId, ...valores };
+  }
+  if (!maior || total <= 0 || maior.bruto <= total / 2) return null;
+  const nome = dados.nomes.get(maior.clienteId) ?? "Uma cliente";
+  return { ...maior, total, nome: primeiroNome(nome) };
+}
+
+async function carregarJanela(ids: number[], de: string, ate: string): Promise<DadosJanela> {
+  const { inicio, fim } = limitesDoPeriodo(de, ate);
+  const intervalo = { gte: new Date(inicio), lte: new Date(fim) };
+  const [{ todos: idsPagos, porIndicacao }, vendas, lancamentos, leads] = await Promise.all([
+    buscarAtribuicaoPaga(),
+    prisma.venda.findMany({
+      where: { campanhaId: { in: ids }, situacao: { not: "CANCELADA" }, statusPagamento: "Pago", data: intervalo },
+      select: {
+        campanhaId: true,
+        clienteId: true,
+        data: true,
+        valorTotal: true,
+        totalServicos: true,
+        totalProdutos: true,
+        taxaPagamento: true,
+        valorLiquido: true,
+        custoTotal: true,
+        itens: {
+          where: { tipo: "SERVICO" },
+          select: {
+            quantidade: true,
+            valorTotal: true,
+            custoTotal: true,
+            procedimentoServico: { select: { custoPadrao: true } },
+          },
+        },
+      },
+    }),
+    prisma.lancamento.findMany({
+      where: { campanhaId: { in: ids }, statusPagamento: "Pago", data: intervalo },
+      select: {
+        campanhaId: true,
+        clienteId: true,
+        data: true,
+        tipo: true,
+        categoria: true,
+        origem: true,
+        valor: true,
+        valorLiquido: true,
+        taxaPagamento: true,
+        impostoIncluido: true,
+        venda: { select: { id: true } },
+      },
+    }),
+    prisma.lead.findMany({
+      where: { campanhaId: { in: ids }, createdAt: intervalo },
+      select: { campanhaId: true, etapa: true, createdAt: true, gclid: true, origem: true },
+    }),
+  ]);
+
+  const movimentos: MovimentosCampanha = {
+    vendas: vendas.map(({ itens, custoTotal, ...venda }) => ({
+      ...venda,
+      cliquePago: movimentoEhDeCliquePago(venda.clienteId, idsPagos),
+      custoAtendimento: custoDoAtendimento(custoTotal, itens),
+    })),
+    lancamentos: lancamentos.map((item) => ({
+      cliquePago: movimentoEhDeCliquePago(item.clienteId, idsPagos),
+      campanhaId: item.campanhaId,
+      clienteId: item.clienteId,
+      tipo: item.tipo,
+      categoria: item.categoria,
+      data: item.data,
+      valor: item.valor,
+      valorLiquido: item.valorLiquido,
+      taxaPagamento: item.taxaPagamento,
+      impostoIncluido: item.impostoIncluido,
+      temVenda: Boolean(item.venda),
+      contaNaReceita: !entradaEhSinal(item),
+    })),
+  };
+
+  // O que cada pessoa trouxe (as mesmas regras do card: clique pago, sem sinal).
+  const vendasPorCliente: DadosJanela["vendasPorCliente"] = [];
+  for (const venda of movimentos.vendas) {
+    if (venda.cliquePago === false || venda.campanhaId == null) continue;
+    vendasPorCliente.push({
+      campanhaId: venda.campanhaId,
+      clienteId: venda.clienteId ?? null,
+      data: new Date(venda.data),
+      bruto: venda.valorTotal,
+      liquido: venda.valorLiquido ?? venda.valorTotal - venda.taxaPagamento,
+      custo: Math.max(0, venda.custoAtendimento ?? 0),
+    });
+  }
+  for (const item of movimentos.lancamentos) {
+    if (
+      item.campanhaId == null ||
+      item.tipo !== "ENTRADA" ||
+      item.temVenda ||
+      item.cliquePago === false ||
+      item.contaNaReceita === false
+    )
+      continue;
+    vendasPorCliente.push({
+      campanhaId: item.campanhaId,
+      clienteId: item.clienteId ?? null,
+      data: new Date(item.data),
+      bruto: item.valor,
+      liquido: item.valorLiquido ?? item.valor - item.taxaPagamento,
+      custo: 0,
+    });
+  }
+
+  const idsClientes = Array.from(
+    new Set(vendasPorCliente.map((item) => item.clienteId).filter((id): id is number => id != null)),
+  );
+  const clientesBase = idsClientes.length
+    ? await prisma.cliente.findMany({
+        where: { id: { in: idsClientes } },
+        select: { id: true, nome: true, campanhaAquisicaoId: true, createdAt: true },
+      })
+    : [];
+
+  return {
+    movimentos,
+    leads: leads.map((lead) => ({
+      campanhaId: lead.campanhaId,
+      etapa: lead.etapa,
+      createdAt: lead.createdAt,
+      cliquePago: leadTeveCliquePago(lead),
+    })),
+    clientes: clientesBase.map((cliente) => ({
+      id: cliente.id,
+      campanhaAquisicaoId: cliente.campanhaAquisicaoId,
+      createdAt: cliente.createdAt,
+      porIndicacao: porIndicacao.has(cliente.id),
+    })),
+    vendasPorCliente,
+    nomes: new Map(clientesBase.map((cliente) => [cliente.id, cliente.nome])),
+  };
+}
+
+export function ehCampanhaDoGoogle(canal?: string | null) {
+  return (canal || "").toLowerCase().includes("google");
+}
+
+/**
+ * Campanhas do Google cujo gasto no CRM nao bate com o que o Google mandou
+ * (desde 01/06/2026 ate ontem), ou que nem estao ligadas ao Google.
+ */
+async function conferirGoogle(
+  campanhas: Array<{ id: number; canal: string; googleAdsCampanhaId: string | null }>,
+  hoje: string,
+): Promise<Set<number>> {
+  const doGoogle = campanhas.filter((campanha) => ehCampanhaDoGoogle(campanha.canal));
+  const resultado = new Set<number>();
+  if (doGoogle.length === 0) return resultado;
+  const ontem = somarDias(hoje, -1);
+  for (const campanha of doGoogle) {
+    if (!campanha.googleAdsCampanhaId) {
+      resultado.add(campanha.id);
+      continue;
+    }
+    const comparacao = await compararGastoGoogle(campanha.id, campanha.googleAdsCampanhaId, ontem).catch(() => null);
+    if (comparacao && !gastoBateComGoogle(comparacao.crm, comparacao.google)) resultado.add(campanha.id);
+  }
+  return resultado;
+}
+
+/** Soma do Google x soma do CRM (sem o imposto) nos dias que o Google mandou. */
+export async function compararGastoGoogle(campanhaId: number, googleCampanhaId: string, ate: string) {
+  const dias = await prisma.gastoGoogleAdsDia.findMany({
+    where: { googleCampanhaId, data: { gte: DESDE_GOOGLE, lte: ate } },
+    select: { data: true, custo: true },
+    orderBy: { data: "asc" },
+  });
+  if (dias.length === 0) return null;
+  const primeiro = dias[0].data;
+  const { inicio, fim } = limitesDoPeriodo(primeiro, ate);
+  const crm = await prisma.lancamento.aggregate({
+    where: {
+      campanhaId,
+      tipo: "SAIDA",
+      statusPagamento: "Pago",
+      data: { gte: new Date(inicio), lte: new Date(fim) },
+    },
+    _sum: { valor: true, impostoIncluido: true },
+  });
+  const google = dias.reduce((total, dia) => total + dia.custo, 0);
+  return {
+    google: arredondar(google),
+    crm: arredondar((crm._sum.valor ?? 0) - (crm._sum.impostoIncluido ?? 0)),
+  };
+}
+
+function arredondar(valor: number) {
+  return Math.round(valor * 100) / 100;
+}
+
+function primeiraMaiuscula(texto: string) {
+  return texto ? texto[0].toUpperCase() + texto.slice(1) : texto;
+}
+
+function primeiroNome(nome: string) {
+  return nome.trim().split(/\s+/)[0] || nome;
+}

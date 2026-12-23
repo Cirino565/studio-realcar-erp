@@ -10,6 +10,7 @@ import { diaValido, diasEntre, distribuirValor } from "@/lib/gasto-google-ads";
 import { sincronizarSinalNoTx, valorSinalPadrao } from "@/lib/sinal";
 import { avisarNovoAgendamento } from "@/lib/aviso-agendamento";
 import { revalidatePath } from "next/cache";
+import { esquecerAlertasAnuncios } from "@/lib/alerta-anuncios";
 import type { LeadEtapa } from "@/app/(app)/marketing/types";
 
 // O codigo de atendimento vem do clique no botao de WhatsApp da landing page
@@ -1103,6 +1104,7 @@ export async function criarCampanha(dados: CriarCampanhaInput) {
 
 export async function atualizarCampanha(dados: CriarCampanhaInput & { id: number }) {
   await requirePermission("marketing.gerenciar");
+  esquecerAlertasAnuncios();
 
   const nome = dados.nome.trim();
   const canal = dados.canal.trim();
@@ -1381,6 +1383,7 @@ export async function registrarCustoCampanha(dados: {
   observacoes?: string;
 }) {
   const usuario = await requirePermission("marketing.gerenciar");
+  esquecerAlertasAnuncios();
   await requirePermission("financeiro.gerenciar");
 
   const campanhaId = Math.trunc(Number(dados.campanhaId));
@@ -1500,6 +1503,7 @@ export async function registrarCustoCampanha(dados: {
 
 export async function excluirCampanha(id: number) {
   await requirePermission("marketing.gerenciar");
+  esquecerAlertasAnuncios();
   const [clientes, leads, vendas, lancamentos] = await Promise.all([
     prisma.cliente.count({ where: { campanhaAquisicaoId: id } }),
     prisma.lead.count({ where: { campanhaId: id } }),

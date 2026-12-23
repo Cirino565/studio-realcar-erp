@@ -1,5 +1,6 @@
 import { requirePagePermission } from "@/lib/auth";
 import { lerEnsinadas } from "@/lib/conhecimento-ia";
+import { telefoneDoAdministrador } from "@/lib/resumo-anuncios";
 import { prisma } from "@/lib/prisma";
 import { modoAtendimentoIa } from "@/lib/whatsapp-api";
 import { MAX_POR_MES, respostasNoMes } from "@/lib/atendimento-ia";
@@ -114,6 +115,15 @@ export default async function ConfiguracoesPage() {
   const configIa = await prisma.configuracaoClinica
     .findFirst({ select: { atendimentoIaAtivo: true, atendimentoIaInstrucoes: true, atendimentoIaHorarios: true } })
     .catch(() => null);
+  // WhatsApp do dono para o resumo dos anuncios (segunda 9h).
+  const dono = await telefoneDoAdministrador().catch(() => null);
+  const numeroConfigurado = await prisma
+    .$queryRaw<Array<{ numero: string | null }>>`SELECT "whatsappDonoAlertas" AS "numero" FROM "ConfiguracaoClinica" ORDER BY "id" ASC LIMIT 1`
+    .catch(() => [] as Array<{ numero: string | null }>);
+  const whatsappDono = {
+    numero: numeroConfigurado[0]?.numero ?? "",
+    doUsuario: dono,
+  };
   const atendenteVirtual = {
     ativo: configIa?.atendimentoIaAtivo ?? true,
     instrucoes: configIa?.atendimentoIaInstrucoes ?? "",
@@ -137,6 +147,7 @@ export default async function ConfiguracoesPage() {
       motivosPerda={motivosPerda}
       numerosIgnorados={numerosIgnorados}
       atendenteVirtual={atendenteVirtual}
+      whatsappDono={whatsappDono}
     />
   );
 }

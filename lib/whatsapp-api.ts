@@ -1041,3 +1041,53 @@ export async function enviarModeloNomeProcedimento(dados: {
     return { ok: false as const, erro: "Sem resposta da Telnyx.", template };
   }
 }
+
+// ---------------------------------------------------------------------------
+// Resumo semanal dos anuncios para o WhatsApp do dono (toda segunda, 9h).
+//   WHATSAPP_TEMPLATE_RESUMO_ANUNCIOS  nome do modelo (padrao resumo_anuncios_semana)
+// Modelo de Utilidade com uma variavel {{1}} (o resumo numa linha so).
+
+export function templateDoResumoAnuncios() {
+  return (process.env.WHATSAPP_TEMPLATE_RESUMO_ANUNCIOS || "").trim() || "resumo_anuncios_semana";
+}
+
+/** Modelo com uma variavel de texto longo (ate 900 letras, numa linha so). */
+export async function enviarModeloTextoLongo(dados: { template: string; telefone: string; texto: string }) {
+  const chave = process.env.TELNYX_API_KEY;
+  const de = telefoneInternacional(process.env.WHATSAPP_NUMERO_STUDIO);
+  const para = telefoneInternacional(dados.telefone);
+  if (!chave || !de) return { ok: false as const, erro: "WhatsApp automático não configurado." };
+  if (!para) return { ok: false as const, erro: "Telefone inválido." };
+  const variavel =
+    dados.texto.replace(/[\r\n\t]+/g, " ").replace(/ {2,}/g, " ").trim().slice(0, 900) || "-";
+  const perfil = (process.env.TELNYX_MESSAGING_PROFILE_ID || "").trim();
+  try {
+    const resposta = await fetch(URL_TELNYX, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from: de,
+        to: para,
+        ...(perfil ? { messaging_profile_id: perfil } : {}),
+        whatsapp_message: {
+          type: "template",
+          template: {
+            name: dados.template,
+            language: { policy: "deterministic", code: "pt_BR" },
+            components: [{ type: "body", parameters: [{ type: "text", text: variavel }] }],
+          },
+        },
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!resposta.ok) {
+      const corpo = (await resposta.text().catch(() => "")).slice(0, 500);
+      console.error(`[whatsapp] ${dados.template} recusado`, resposta.status, corpo);
+      return { ok: false as const, erro: `Telnyx respondeu ${resposta.status}.` };
+    }
+    return { ok: true as const };
+  } catch (erro) {
+    console.error(`[whatsapp] falha no envio de ${dados.template}`, erro);
+    return { ok: false as const, erro: "Sem resposta da Telnyx." };
+  }
+}

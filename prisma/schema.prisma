@@ -602,6 +602,9 @@ model CampanhaMarketing {
   // Procedimento da campanha (escolhido a mao). Usado no Ranking dos procedimentos
   // para dividir o custo do anuncio; vazio = o Ranking tenta pelo nome.
   procedimentoServicoId Int?
+  // Maximo que o dono aceita pagar de anuncio por cliente paga (vazio = R$ 130).
+  // Base do alerta "Pause este anuncio" no Painel do Dono.
+  limiteAnuncioPorCliente Float?
   leadsRelacionados Lead[]
   clientesAquisicao Cliente[]
   vendas            Venda[]
@@ -842,6 +845,8 @@ model ConfiguracaoClinica {
   // precisa de ATENDIMENTO_IA=ligado) e instrucoes extras escritas pela equipe.
   atendimentoIaAtivo    Boolean  @default(true)
   atendimentoIaInstrucoes String?
+  // WhatsApp do dono para o resumo dos anuncios de toda segunda (vazio = telefone do administrador).
+  whatsappDonoAlertas String?
   // Horarios que a atendente oferece (so os livres). Vazio = qualquer livre.
   atendimentoIaHorarios String?  @default("09:00,11:00,14:00,16:00,18:00")
   moeda                 String   @default("BRL")

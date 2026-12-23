@@ -42,6 +42,7 @@ import { buscarDisponibilidadeAgenda } from "@/actions/agendamento.actions";
 import { registrarLeadInstagram, type ResultadoLeadInstagram } from "@/actions/lead-instagram.actions";
 import { confirmarContatoWhatsapp, descartarContatoWhatsapp } from "@/actions/contato-whatsapp.actions";
 import { marcarUltimaMensagemPerdidos } from "@/actions/reativacao-perdidos.actions";
+import { salvarLimitePorCliente } from "@/actions/alerta-anuncios.actions";
 import { campanhaEhInstagram } from "@/lib/campanha-instagram";
 import type { VinculoDoLead } from "@/lib/vinculo-clique";
 import type { Lead } from "@prisma/client";
@@ -100,6 +101,8 @@ import {
   gastoBateComGoogle,
   gastoGoogleNoPeriodo,
   formatarDiaCurto,
+  hojeNoFuso,
+  somarDias,
   limitesDoPeriodo,
   METRICAS_PERIODO_VAZIAS,
   periodoDoAtalho,
@@ -2543,6 +2546,29 @@ function CampanhasView({
     [campanhas, movimentos, periodo],
   );
 
+  // Campanha do Google com gasto faltando (historico nao importado ou nao
+  // acertado): desde 01/06/2026 ate ontem, o CRM tem que bater com o Google.
+  const googleIncompleto = useMemo(() => {
+    const ontem = somarDias(hojeNoFuso(), -1);
+    const resultado = new Set<number>();
+    for (const campanha of campanhas) {
+      if (!(campanha.canal || "").toLowerCase().includes("google")) continue;
+      const diario = movimentos.googleDiario?.[campanha.id];
+      if (!campanha.googleAdsCampanhaId || !diario) {
+        resultado.add(campanha.id);
+        continue;
+      }
+      const de = diario.inicio > "2026-06-01" ? diario.inicio : "2026-06-01";
+      if (de > ontem) continue;
+      const google = gastoGoogleNoPeriodo(diario, de, ontem);
+      if (google === null) continue;
+      const { inicio, fim } = limitesDoPeriodo(de, ontem);
+      const m = calcularMetricasPeriodo({ campanhaId: campanha.id, inicio, fim, movimentos, leads: [], clientes: [] });
+      if (!gastoBateComGoogle(m.custoReal - m.impostosMeta, google)) resultado.add(campanha.id);
+    }
+    return resultado;
+  }, [campanhas, movimentos]);
+
   // Orcamento: compara sempre o gasto dos ULTIMOS 30 DIAS (nao o total desde o
   // inicio, que so cresce em campanha continua), qualquer que seja o filtro.
   const gasto30Dias = useMemo(() => {
@@ -2682,6 +2708,7 @@ function CampanhasView({
                 m={metricasPeriodo.get(campanha.id) ?? METRICAS_PERIODO_VAZIAS}
                 gasto30={gasto30Dias.get(campanha.id) ?? 0}
                 gastoGoogle={gastoGoogle.get(campanha.id) ?? null}
+                googleIncompleto={googleIncompleto.has(campanha.id)}
                 podeGerenciar={podeGerenciar}
                 disabled={isPending || pendingLocal}
                 onEditar={() => onEditar(campanha)}
@@ -2724,7 +2751,7 @@ function CampanhasView({
               <tr><td colSpan={14} className="px-5 py-10 text-center text-slate-500">{campanhas.length === 0 ? "Nenhuma campanha cadastrada." : `Nenhuma campanha ${situacaoAtual.rotulo.slice(0, -1).toLowerCase()}. Escolha outra situação acima para ver as demais.`}</td></tr>
             ) : visiveis.map((campanha) => {
               const m = metricasPeriodo.get(campanha.id) ?? METRICAS_PERIODO_VAZIAS;
-              const etiqueta = etiquetaComGoogle(etiquetaDaCampanha(m), m, gastoGoogle.get(campanha.id) ?? null);
+              const etiqueta = etiquetaComGoogle(etiquetaDaCampanha(m), m, gastoGoogle.get(campanha.id) ?? null, googleIncompleto.has(campanha.id));
               const custoCliente = custoPor(m.custoReal, m.clientes);
               const custoLead = custoPor(m.custoReal, m.leads);
               const gasto30 = gasto30Dias.get(campanha.id) ?? 0;
@@ -2890,7 +2917,11 @@ function etiquetaComGoogle(
   etiqueta: { texto: string; tom: TomDaEtiqueta },
   m: MetricasPeriodo,
   google: number | null,
+  googleIncompleto = false,
 ): { texto: string; tom: TomDaEtiqueta } {
+  if (googleIncompleto && (etiqueta.tom === "bom" || etiqueta.tom === "neutro")) {
+    return { texto: "Gasto do Google pode estar incompleto", tom: "atencao" };
+  }
   if (google === null || gastoBateComGoogle(m.custoReal - m.impostosMeta, google)) return etiqueta;
   if (etiqueta.tom === "bom" || etiqueta.tom === "neutro") return { texto: "Conferir gasto (não bate com o Google)", tom: "atencao" };
   return etiqueta;
@@ -2925,10 +2956,81 @@ function AvisoOrcamento({ orcamento, gasto30, className = "" }: { orcamento: num
   );
 }
 
-function CartaoCampanha({ campanha, m, gasto30, gastoGoogle, podeGerenciar, disabled, onEditar, onVincularCliente, onLancarCusto, onVincularReceita, onVerReceita, funil, onVerPessoas, onExcluir }: {
+/** Maximo que aceita pagar de anuncio por cliente (vazio = R$ 130). */
+function LimitePorCliente({ campanhaId, limite, podeGerenciar }: { campanhaId: number; limite: number | null; podeGerenciar: boolean }) {
+  const router = useRouter();
+  const [valor, setValor] = useState(limite === null ? "" : String(limite).replace(".", ","));
+  const [estado, setEstado] = useState<"" | "salvando" | "salvo" | "erro">("");
+  const [erro, setErro] = useState("");
+  const atual = limite ?? 130;
+  const texto = valor.trim();
+  const digitado = texto ? Number(texto.includes(",") ? texto.replace(/\./g, "").replace(",", ".") : texto) : null;
+  const mudou = (digitado ?? null) !== (limite ?? null);
+
+  async function salvar() {
+    if (digitado !== null && !(digitado > 0)) {
+      setEstado("erro");
+      setErro("Valor inválido.");
+      return;
+    }
+    setEstado("salvando");
+    try {
+      await salvarLimitePorCliente(campanhaId, digitado);
+      setEstado("salvo");
+      router.refresh();
+    } catch (falha) {
+      setEstado("erro");
+      setErro(falha instanceof Error ? falha.message : "Não foi possível salvar.");
+    }
+  }
+
+  if (!podeGerenciar) {
+    return (
+      <p className="text-xs text-slate-500">
+        Máximo que aceito pagar de anúncio por cliente: <strong className="text-slate-300">{formatarMoeda(atual)}</strong>
+      </p>
+    );
+  }
+  return (
+    <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2">
+      <label className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+        <span className="min-w-0 flex-1">Máximo que aceito pagar de anúncio por cliente</span>
+        <span className="flex items-center gap-1">
+          R$
+          <input
+            inputMode="decimal"
+            value={valor}
+            placeholder="130"
+            onChange={(evento) => {
+              setValor(evento.target.value);
+              setEstado("");
+            }}
+            className="h-8 w-20 rounded-lg border border-white/[0.12] bg-transparent px-2 text-right text-sm font-semibold text-slate-100"
+          />
+        </span>
+        {mudou ? (
+          <button
+            type="button"
+            onClick={salvar}
+            disabled={estado === "salvando"}
+            className="h-8 rounded-lg bg-violet-600 px-3 text-xs font-semibold text-white disabled:opacity-60"
+          >
+            {estado === "salvando" ? "Salvando..." : "Salvar"}
+          </button>
+        ) : null}
+      </label>
+      {estado === "salvo" ? <p className="mt-1 text-[11px] font-semibold text-emerald-500">Salvo. Os alertas já usam este valor.</p> : null}
+      {estado === "erro" ? <p className="mt-1 text-[11px] font-semibold text-rose-500">{erro}</p> : null}
+      {!valor.trim() ? <p className="mt-1 text-[11px] text-slate-500">Em branco = R$ 130.</p> : null}
+    </div>
+  );
+}
+
+function CartaoCampanha({ campanha, m, gasto30, gastoGoogle, googleIncompleto = false, podeGerenciar, disabled, onEditar, onVincularCliente, onLancarCusto, onVincularReceita, onVerReceita, funil, onVerPessoas, onExcluir }: {
   /** Gasto dos ultimos 30 dias (base do aviso de orcamento). */
   gasto30: number;
   gastoGoogle: number | null;
+  googleIncompleto?: boolean;
   funil?: { fecharam: number; agendados: number; conversa: number; perdidos: number };
   onVerPessoas: () => void;
   campanha: MarketingCampanha;
@@ -2942,7 +3044,7 @@ function CartaoCampanha({ campanha, m, gasto30, gastoGoogle, podeGerenciar, disa
   onVerReceita: () => void;
   onExcluir: () => void;
 }) {
-  const etiqueta = etiquetaComGoogle(etiquetaDaCampanha(m), m, gastoGoogle);
+  const etiqueta = etiquetaComGoogle(etiquetaDaCampanha(m), m, gastoGoogle, googleIncompleto);
   const custoCliente = custoPor(m.custoReal, m.clientes);
   const custoLead = custoPor(m.custoReal, m.leads);
   const escala = Math.max(m.receitaBruta, m.custoReal);
@@ -2976,6 +3078,33 @@ function CartaoCampanha({ campanha, m, gasto30, gastoGoogle, podeGerenciar, disa
         </div>
         <span className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${CLASSE_DA_ETIQUETA[etiqueta.tom]}`}>{etiqueta.texto}</span>
       </div>
+
+      {googleIncompleto ? (
+        <Link
+          href="/marketing/gasto-google-ads"
+          className="-mt-2 block rounded-xl border border-amber-300/30 bg-amber-400/10 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-200"
+        >
+          Gasto do Google pode estar incompleto: o CRM não bate com o que o Google mandou desde 01/06. O resultado pode
+          mostrar lucro que não existe. Toque para acertar.
+        </Link>
+      ) : null}
+      {campanha.alertasAnuncio && campanha.alertasAnuncio.length > 0 ? (
+        <div className="-mt-2 grid gap-1.5">
+          {campanha.alertasAnuncio.map((alerta) => (
+            <div
+              key={alerta.titulo}
+              className={`rounded-xl border px-3 py-2 text-xs ${
+                alerta.nivel === "vermelho"
+                  ? "border-rose-300/30 bg-rose-400/10 text-rose-700 dark:text-rose-200"
+                  : "border-amber-300/30 bg-amber-400/10 text-amber-700 dark:text-amber-200"
+              }`}
+            >
+              <strong>{alerta.titulo}</strong> · <span className="font-normal">{alerta.motivo}</span>
+              <span className="mt-0.5 block text-[10px] font-normal opacity-80">Últimos 14 dias</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
 
       <div className="flex items-end justify-between gap-3">
         <div>
@@ -3052,6 +3181,8 @@ function CartaoCampanha({ campanha, m, gasto30, gastoGoogle, podeGerenciar, disa
         ) : null}
         {veredicto ? <p className={`pl-[60px] text-xs font-semibold ${veredicto.classe}`}>{veredicto.texto}</p> : null}
       </div>
+
+      <LimitePorCliente campanhaId={campanha.id} limite={campanha.limitePorCliente ?? null} podeGerenciar={podeGerenciar} />
 
       <div className="grid grid-cols-2 gap-x-3 gap-y-4 border-t border-white/[0.08] pt-4 sm:grid-cols-4">
         <div>

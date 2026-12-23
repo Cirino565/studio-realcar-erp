@@ -14,6 +14,8 @@ import {
   type ItemReceitaCampanha,
 } from "@/lib/receita-campanha";
 import { valorSinalPadrao } from "@/lib/sinal";
+import { custoDoAtendimento } from "@/lib/custo-atendimento";
+import { limitesDasCampanhas, obterAlertasAnuncios } from "@/lib/alerta-anuncios";
 import MarketingClient from "./components/MarketingClient";
 
 export default async function MarketingPage() {
@@ -358,6 +360,15 @@ export default async function MarketingPage() {
     vendaId: receita.venda?.id || null,
   }));
 
+  // Limite por cliente e alertas (os alertas vem prontos do calculo do dia).
+  const [limitesPorCampanha, alertasAnuncios] = await Promise.all([
+    limitesDasCampanhas(),
+    obterAlertasAnuncios().catch((erro) => {
+      console.error("[anuncios] alertas", erro);
+      return null;
+    }),
+  ]);
+
   const campanhas = campanhasBase.map((campanha) => {
     // "Da pagina" = caiu na pagina da campanha. "Pago" = alem disso, teve clique
     // pago de verdade. So os pagos entram nos numeros; os demais aparecem a parte.
@@ -410,6 +421,8 @@ export default async function MarketingPage() {
 
     return {
       ...campanha,
+      limitePorCliente: limitesPorCampanha.get(campanha.id) ?? null,
+      alertasAnuncio: alertasAnuncios?.alertas.filter((alerta) => alerta.campanhaId === campanha.id) ?? [],
       metricas: {
         leads: leadsCampanha.length,
         convertidos: leadsCampanha.filter((lead) => lead.etapa === "Convertido").length,
@@ -485,33 +498,6 @@ export default async function MarketingPage() {
       podeGerenciarAgenda={canAccess(usuario, "agenda.gerenciar")}
     />
   );
-}
-
-/**
- * Custo do atendimento de uma venda: o custo por atendimento ATUAL de cada
- * procedimento (Configuracoes > Servicos; assim, mudar o valor la ja muda a
- * conta) + o custo dos produtos que ja ficou gravado na venda. Retorno sem
- * cobranca (valor zero) nao soma custo de procedimento.
- */
-function custoDoAtendimento(
-  custoTotalDaVenda: number,
-  itensDeServico: Array<{
-    quantidade: number;
-    valorTotal: number;
-    custoTotal: number;
-    procedimentoServico: { custoPadrao: number } | null;
-  }>,
-) {
-  const custoServicosGravado = itensDeServico.reduce((total, item) => total + Math.max(0, item.custoTotal || 0), 0);
-  const custoProdutos = Math.max(0, (custoTotalDaVenda || 0) - custoServicosGravado);
-  const custoServicos = itensDeServico.reduce((total, item) => {
-    if (!(item.valorTotal > 0)) return total;
-    const porAtendimento = item.procedimentoServico
-      ? Math.max(0, item.procedimentoServico.custoPadrao || 0) * Math.max(1, item.quantidade || 1)
-      : Math.max(0, item.custoTotal || 0);
-    return total + porAtendimento;
-  }, 0);
-  return Math.round((custoProdutos + custoServicos) * 100) / 100;
 }
 
 /** Gasto diario do Google por campanha ligada, em forma compacta (leve). */

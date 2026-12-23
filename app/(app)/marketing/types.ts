@@ -1,3 +1,4 @@
+import type { AlertaAnuncio } from "@/lib/alerta-anuncios";
 import type { CampanhaMarketing, Lead, LeadInteracao } from "@prisma/client";
 
 export type LeadEtapa = "Novo" | "Aguardando resposta" | "Agendado" | "Convertido" | "Perdido";
@@ -29,6 +30,10 @@ export type MarketingLead = Lead & {
 };
 
 export type MarketingCampanha = CampanhaMarketing & {
+  /** Maximo que aceita pagar de anuncio por cliente (null = padrao R$ 130). */
+  limitePorCliente?: number | null;
+  /** Alertas dos ultimos 14 dias (so campanhas ativas; calculados uma vez por dia). */
+  alertasAnuncio?: AlertaAnuncio[];
   metricas: {
     leads: number;
     convertidos: number;

@@ -16,8 +16,12 @@ import {
   type ResultadoAplicacao,
 } from "@/lib/gasto-google-ads";
 import { prisma } from "@/lib/prisma";
+import { esquecerAlertasAnuncios } from "@/lib/alerta-anuncios";
 
 function revalidar() {
+  // Gasto do Google mudou: os alertas dos anuncios recalculam.
+  esquecerAlertasAnuncios();
+  revalidatePath("/painel-dono");
   revalidatePath("/marketing");
   revalidatePath("/marketing/gasto-google-ads");
   revalidatePath("/financeiro");

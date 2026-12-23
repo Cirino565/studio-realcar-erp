@@ -6,6 +6,7 @@ import { enviarLembretesPacotePendentes } from "@/lib/pacote-lembrete";
 import { enviarPreReservasPendentes } from "@/lib/pre-reserva-automatica";
 import { enviarLembretesRemarcar } from "@/lib/remarcar-automatico";
 import { enviarResumoDasConfirmacoes } from "@/lib/resumo-confirmacoes";
+import { enviarResumoSemanalAnuncios } from "@/lib/resumo-anuncios";
 import { enviarSaudadesPendentes } from "@/lib/saudade-automatica";
 import { enviarUltimasChamadasLead } from "@/lib/ultima-chamada-lead";
 import {
@@ -35,7 +36,24 @@ export function iniciarAgendadorWhatsapp() {
   globalThis.__agendadorWhatsapp = true;
 
   let rodando = false;
+  let resumoAnunciosRodando = false;
   async function rodada() {
+    // Segunda 9h: resumo dos anuncios no WhatsApp do dono (independe dos
+    // interruptores das mensagens para clientes; so consulta o banco na segunda).
+    if (!resumoAnunciosRodando) {
+      resumoAnunciosRodando = true;
+      enviarResumoSemanalAnuncios()
+        .then((resultado) => {
+          if (resultado.motivo !== "não é segunda" && resultado.motivo !== "fora do horário" && resultado.motivo !== "já enviado hoje") {
+            console.log(`[anuncios] resumo da semana: ${resultado.enviado ? "enviado" : "não saiu"} (${resultado.motivo})`);
+          }
+        })
+        .catch((erro) => console.error("[anuncios] erro no resumo da semana", erro))
+        .finally(() => {
+          resumoAnunciosRodando = false;
+        });
+    }
+
     const confirmacaoLigada = modoConfirmacaoAutomatica() !== "desligado";
     const aniversarioLigado = modoAniversarioAutomatico() !== "desligado";
     const pacoteLigado = modoLembretePacote() !== "desligado";

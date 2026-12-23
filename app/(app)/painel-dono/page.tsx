@@ -9,8 +9,10 @@ import { listarFalhasDeHoje } from "@/lib/falhas-whatsapp";
 import { obterAvisoMeta } from "@/lib/gasto-meta-ads";
 import { obterTaxaRetorno } from "@/lib/taxa-retorno";
 import { obterResultadoSaudade } from "@/lib/resultado-saudade";
+import { obterAlertasAnuncios } from "@/lib/alerta-anuncios";
 
 import PainelDonoClient from "./components/PainelDonoClient";
+import AlertaAnunciosFaixa from "./components/AlertaAnunciosFaixa";
 
 type PainelDonoPageProps = {
   searchParams?:
@@ -38,7 +40,7 @@ export default async function PainelDonoPage({ searchParams }: PainelDonoPagePro
   // Contas fixas do mes primeiro (as duas buscas abaixo dependem delas);
   // depois o resumo do periodo e o quadro "Como esta o mes" vao juntos.
   await gerarContasFixasPendentes();
-  const [dados, mes, falhasWhatsapp, avisoMeta, taxaRetorno, resultadoSaudade] = await Promise.all([
+  const [dados, mes, falhasWhatsapp, avisoMeta, taxaRetorno, resultadoSaudade, alertasAnuncios] = await Promise.all([
     obterPainelDono({
       periodo: lerParametro(params, "periodo"),
       inicio: lerParametro(params, "inicio"),
@@ -53,10 +55,16 @@ export default async function PainelDonoPage({ searchParams }: PainelDonoPagePro
     obterTaxaRetorno(),
     // Quantas "Saudade de voce" sairam e o que deu em 15 dias.
     obterResultadoSaudade(),
+    // Anuncio dando prejuizo (calculado uma vez por dia; nas outras vezes vem pronto).
+    obterAlertasAnuncios().catch((erro) => {
+      console.error("[anuncios] alertas", erro);
+      return null;
+    }),
   ]);
 
   return (
     <div className="min-w-0 space-y-5 pb-4">
+      <AlertaAnunciosFaixa dados={alertasAnuncios} />
       <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
           <div>
