@@ -105,7 +105,8 @@ export async function enviarResumoSemanalAnuncios(agora: Date = new Date()) {
     const modelo = await enviarModeloTextoLongo({
       template: templateDoResumoAnuncios(),
       telefone: dono.telefone,
-      texto: `${resumo.titulo}: ${resumo.umaLinha}`,
+      // O modelo ja diz "Resumo semanal dos anuncios do Studio Realcar: {{1}}. ..."
+      texto: `de ${diaCurto(de)} a ${diaCurto(ate)}: ${resumo.umaLinha.replace(/[.\s]+$/, "")}`,
     });
     if (modelo.ok) como = "modelo";
     else {
