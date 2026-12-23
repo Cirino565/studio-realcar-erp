@@ -5,6 +5,7 @@ import { acharPorTelefone } from "@/lib/lead-anuncio-whatsapp";
 import { calcularHorariosLivresSemana } from "@/lib/horarios-livres-semana";
 import { diaParaCliente, horaFalada, juntarComOu, type PeriodoHorario } from "@/lib/horarios-livres";
 import { servicoDoInteresse } from "@/lib/procedimento-do-interesse";
+import { textoDiasFechados } from "@/lib/dias-fechados";
 import { lerEnsinadas, textoDoConhecimento, type Item as ItemConhecimento } from "@/lib/conhecimento-ia";
 import { instrucoesParaIa, lerInstrucoes } from "@/lib/instrucoes-ia";
 import { enviarTextoWhatsapp, finalTelefone, modoAtendimentoIa } from "@/lib/whatsapp-api";
@@ -364,11 +365,19 @@ async function responderAgora(chave: string, agora: Date): Promise<string> {
   if (agora.getTime() - ultima.createdAt.getTime() > 23 * UMA_HORA) return "fora das 24 horas";
 
   const contexto = await montarContexto(conversa.numeroEnvio, agora);
+  // Dias fechados (feriado e agenda bloqueada): nunca dizer que abre neles.
+  const textoHorario = config?.horarioAtendimento || "";
+  const diasFechadosTexto = await textoDiasFechados(
+    hoje,
+    !/SAB=FECHADO/i.test(textoHorario),
+    /DOM=\d{2}:\d{2}-\d{2}:\d{2}/i.test(textoHorario),
+  ).catch(() => "");
   const sistema = montarInstrucoes({
     config,
     contexto,
     agora,
     nomePerfil: conversa.nomePerfil,
+    diasFechados: diasFechadosTexto,
   });
 
   const ensinadas = lerEnsinadas(config?.atendimentoIaInstrucoes);
@@ -591,12 +600,29 @@ function horarioDeFuncionamento(texto?: string | null) {
   return partes.join(", ");
 }
 
+/** "qui 24/12, sex 25/12, ..." (14 dias): a IA nao erra o dia da semana. */
+function proximosDias(agora: Date) {
+  const semana = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+  const hoje = hojeSP(agora);
+  const lista: string[] = [];
+  for (let i = 0; i < 14; i += 1) {
+    const data = new Date(`${hoje}T12:00:00Z`);
+    data.setUTCDate(data.getUTCDate() + i);
+    const dia = String(data.getUTCDate()).padStart(2, "0");
+    const mes = String(data.getUTCMonth() + 1).padStart(2, "0");
+    lista.push(`${semana[data.getUTCDay()]} ${dia}/${mes}`);
+  }
+  return lista.join(", ");
+}
+
 function montarInstrucoes({
   config,
   contexto,
   agora,
   nomePerfil,
+  diasFechados = "",
 }: {
+  diasFechados?: string;
   config: {
     nome: string;
     endereco: string | null;
@@ -635,6 +661,7 @@ function montarInstrucoes({
   return `Você responde o WhatsApp do ${nome}, studio de estética em Taboão da Serra, como parte da equipe. Seu objetivo é transformar cada conversa em um horário agendado, com um atendimento de clínica premium: acolhedor, seguro e objetivo.
 
 AGORA: ${dataHora(agora)} (horário de Brasília).
+PRÓXIMOS DIAS (use para não errar o dia da semana): ${proximosDias(agora)}.
 
 QUEM VOCÊ É
 - Não se apresente como robô, assistente ou atendente virtual e não invente um nome próprio: fale como "a gente" do Studio.
@@ -689,7 +716,8 @@ ESTILO (WhatsApp premium)
 (orientação de chegada)
 
 O QUE VOCÊ PODE USAR
-- Funcionamento: ${horarioDeFuncionamento(config?.horarioAtendimento)}. Feriados podem fechar.
+- Funcionamento: ${horarioDeFuncionamento(config?.horarioAtendimento)}.
+${diasFechados ? `- DIAS SEM ATENDIMENTO NAS PRÓXIMAS SEMANAS (valem mais que o funcionamento acima):\n${diasFechados}\n` : ""}- Antes de dizer que o Studio abre num dia específico, confira a lista acima; se ela perguntar horário de um dia, use ver_horarios_livres. Nunca confirme funcionamento de dia fechado.
 ${endereco ? `- Endereço do cadastro: ${endereco}.\n` : ""}${config?.instagram ? `- Instagram: ${config.instagram}.\n` : ""}- Sinal padrão para reservar: ${moeda(sinal)} (as informações do Studio abaixo podem ter valores diferentes por procedimento).
 - Preços: só os da tabela abaixo. Procedimento fora da tabela: diga que a equipe informa o valor.
 - Dúvidas sobre procedimentos (como funciona, indicação, cuidados, sessões, aparelhos, o que fazemos ou não): use buscar_base_do_studio e responda com suas palavras, curto.
