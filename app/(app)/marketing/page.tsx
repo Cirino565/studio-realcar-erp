@@ -15,7 +15,7 @@ import {
 } from "@/lib/receita-campanha";
 import { valorSinalPadrao } from "@/lib/sinal";
 import { custoDoAtendimento } from "@/lib/custo-atendimento";
-import { limitesDasCampanhas, obterAlertasAnuncios } from "@/lib/alerta-anuncios";
+import { configAlertaDasCampanhas, obterAlertasAnuncios } from "@/lib/alerta-anuncios";
 import MarketingClient from "./components/MarketingClient";
 
 export default async function MarketingPage() {
@@ -362,7 +362,7 @@ export default async function MarketingPage() {
 
   // Limite por cliente e alertas (os alertas vem prontos do calculo do dia).
   const [limitesPorCampanha, alertasAnuncios] = await Promise.all([
-    limitesDasCampanhas(),
+    configAlertaDasCampanhas(),
     obterAlertasAnuncios().catch((erro) => {
       console.error("[anuncios] alertas", erro);
       return null;
@@ -421,7 +421,8 @@ export default async function MarketingPage() {
 
     return {
       ...campanha,
-      limitePorCliente: limitesPorCampanha.get(campanha.id) ?? null,
+      limitePorCliente: limitesPorCampanha.get(campanha.id)?.limite ?? null,
+      medirAlertaDesde: limitesPorCampanha.get(campanha.id)?.desde ?? null,
       alertasAnuncio: alertasAnuncios?.alertas.filter((alerta) => alerta.campanhaId === campanha.id) ?? [],
       metricas: {
         leads: leadsCampanha.length,

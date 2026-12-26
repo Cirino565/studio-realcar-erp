@@ -8,13 +8,17 @@ import { prisma } from "@/lib/prisma";
 import { telefoneInternacional } from "@/lib/whatsapp-api";
 
 /** Card da campanha: maximo que aceita pagar de anuncio por cliente (vazio = R$ 130). */
-export async function salvarLimitePorCliente(campanhaId: number, valor: number | null) {
+export async function salvarLimitePorCliente(campanhaId: number, valor: number | null, medirDesde?: string | null) {
   const usuario = await requirePermission("marketing.gerenciar");
   const id = Number(campanhaId);
   if (!Number.isInteger(id) || id <= 0) throw new Error("Campanha inválida.");
   const limite = valor == null || !Number.isFinite(Number(valor)) || Number(valor) <= 0 ? null : Math.round(Number(valor) * 100) / 100;
   if (limite !== null && limite > 100000) throw new Error("Valor alto demais.");
-  const alteradas = await prisma.$executeRaw`UPDATE "CampanhaMarketing" SET "limiteAnuncioPorCliente" = ${limite} WHERE "id" = ${id}`;
+  const desde = medirDesde === undefined ? undefined : medirDesde && /^\d{4}-\d{2}-\d{2}$/.test(medirDesde) ? medirDesde : null;
+  const alteradas =
+    desde === undefined
+      ? await prisma.$executeRaw`UPDATE "CampanhaMarketing" SET "limiteAnuncioPorCliente" = ${limite} WHERE "id" = ${id}`
+      : await prisma.$executeRaw`UPDATE "CampanhaMarketing" SET "limiteAnuncioPorCliente" = ${limite}, "medirAlertaDesde" = ${desde} WHERE "id" = ${id}`;
   if (alteradas === 0) throw new Error("Campanha não encontrada.");
   await prisma.auditoria
     .create({
@@ -24,7 +28,9 @@ export async function salvarLimitePorCliente(campanhaId: number, valor: number |
         entidade: "CampanhaMarketing",
         entidadeId: String(id),
         usuario: usuario.email,
-        detalhes: limite === null ? "Voltou ao padrão (R$ 130)." : `Máximo por cliente: R$ ${limite.toFixed(2)}`,
+        detalhes: `${limite === null ? "Máximo: padrão (R$ 130)" : `Máximo por cliente: R$ ${limite.toFixed(2)}`}${
+          desde === undefined ? "" : desde ? `; medir a partir de ${desde}` : "; medir: últimos 14 dias"
+        }.`,
       },
     })
     .catch(() => undefined);

@@ -64,7 +64,8 @@ function linhaDaCampanha(linha: LinhaDaSemana) {
   const clientes = `${linha.clientes} cliente${linha.clientes === 1 ? "" : "s"}`;
   const cada = linha.custoPorCliente === null ? "" : `, ${formatarReais(linha.custoPorCliente)} cada`;
   const google = linha.googleIncompleto ? " (gasto do Google pode estar incompleto)" : "";
-  return `${linha.nome}: gastou ${formatarReais(linha.gasto)}, ${clientes}${cada}. ${situacaoEmTexto(linha)}${google}`;
+  const desde = linha.medindoDesde ? ` (desde ${diaCurto(linha.medindoDesde)})` : "";
+  return `${linha.nome}${desde}: gastou ${formatarReais(linha.gasto)}, ${clientes}${cada}. ${situacaoEmTexto(linha)}${google}`;
 }
 
 export function montarResumoAnuncios(de: string, ate: string, linhas: LinhaDaSemana[]) {

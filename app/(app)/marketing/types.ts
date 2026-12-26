@@ -32,6 +32,8 @@ export type MarketingLead = Lead & {
 export type MarketingCampanha = CampanhaMarketing & {
   /** Maximo que aceita pagar de anuncio por cliente (null = padrao R$ 130). */
   limitePorCliente?: number | null;
+  /** Alertas so contam a partir deste dia (null = ultimos 14 dias). */
+  medirAlertaDesde?: string | null;
   /** Alertas dos ultimos 14 dias (so campanhas ativas; calculados uma vez por dia). */
   alertasAnuncio?: AlertaAnuncio[];
   metricas: {

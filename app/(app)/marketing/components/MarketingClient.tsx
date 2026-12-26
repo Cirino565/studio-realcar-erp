@@ -2956,16 +2956,28 @@ function AvisoOrcamento({ orcamento, gasto30, className = "" }: { orcamento: num
   );
 }
 
-/** Maximo que aceita pagar de anuncio por cliente (vazio = R$ 130). */
-function LimitePorCliente({ campanhaId, limite, podeGerenciar }: { campanhaId: number; limite: number | null; podeGerenciar: boolean }) {
+/** Maximo que aceita pagar de anuncio por cliente (vazio = R$ 130) e "medir a partir de". */
+function LimitePorCliente({
+  campanhaId,
+  limite,
+  desde,
+  podeGerenciar,
+}: {
+  campanhaId: number;
+  limite: number | null;
+  desde: string | null;
+  podeGerenciar: boolean;
+}) {
   const router = useRouter();
   const [valor, setValor] = useState(limite === null ? "" : String(limite).replace(".", ","));
+  const [data, setData] = useState(desde ?? "");
   const [estado, setEstado] = useState<"" | "salvando" | "salvo" | "erro">("");
   const [erro, setErro] = useState("");
   const atual = limite ?? 130;
   const texto = valor.trim();
   const digitado = texto ? Number(texto.includes(",") ? texto.replace(/\./g, "").replace(",", ".") : texto) : null;
-  const mudou = (digitado ?? null) !== (limite ?? null);
+  const mudou = (digitado ?? null) !== (limite ?? null) || (data || null) !== (desde ?? null);
+  const avisoDesde = desde ? `Medindo desde ${desde.slice(8, 10)}/${desde.slice(5, 7)}` : null;
 
   async function salvar() {
     if (digitado !== null && !(digitado > 0)) {
@@ -2975,7 +2987,7 @@ function LimitePorCliente({ campanhaId, limite, podeGerenciar }: { campanhaId: n
     }
     setEstado("salvando");
     try {
-      await salvarLimitePorCliente(campanhaId, digitado);
+      await salvarLimitePorCliente(campanhaId, digitado, data || null);
       setEstado("salvo");
       router.refresh();
     } catch (falha) {
@@ -2988,26 +3000,53 @@ function LimitePorCliente({ campanhaId, limite, podeGerenciar }: { campanhaId: n
     return (
       <p className="text-xs text-slate-500">
         Máximo que aceito pagar de anúncio por cliente: <strong className="text-slate-300">{formatarMoeda(atual)}</strong>
+        {avisoDesde ? <span className="ml-2 text-[11px] text-violet-400">{avisoDesde}</span> : null}
       </p>
     );
   }
   return (
     <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2">
-      <label className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-        <span className="min-w-0 flex-1">Máximo que aceito pagar de anúncio por cliente</span>
-        <span className="flex items-center gap-1">
-          R$
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-400">
+        <label className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <span className="min-w-0 flex-1">Máximo que aceito pagar de anúncio por cliente</span>
+          <span className="flex items-center gap-1">
+            R$
+            <input
+              inputMode="decimal"
+              value={valor}
+              placeholder="130"
+              onChange={(evento) => {
+                setValor(evento.target.value);
+                setEstado("");
+              }}
+              className="h-8 w-20 rounded-lg border border-white/[0.12] bg-transparent px-2 text-right text-sm font-semibold text-slate-100"
+            />
+          </span>
+        </label>
+        <label className="flex items-center gap-2">
+          <span>Medir a partir de</span>
           <input
-            inputMode="decimal"
-            value={valor}
-            placeholder="130"
+            type="date"
+            value={data}
             onChange={(evento) => {
-              setValor(evento.target.value);
+              setData(evento.target.value);
               setEstado("");
             }}
-            className="h-8 w-20 rounded-lg border border-white/[0.12] bg-transparent px-2 text-right text-sm font-semibold text-slate-100"
+            className="h-8 rounded-lg border border-white/[0.12] bg-transparent px-2 text-sm font-semibold text-slate-100"
           />
-        </span>
+          {data ? (
+            <button
+              type="button"
+              onClick={() => {
+                setData("");
+                setEstado("");
+              }}
+              className="text-[11px] font-semibold text-slate-400 underline"
+            >
+              limpar
+            </button>
+          ) : null}
+        </label>
         {mudou ? (
           <button
             type="button"
@@ -3018,10 +3057,15 @@ function LimitePorCliente({ campanhaId, limite, podeGerenciar }: { campanhaId: n
             {estado === "salvando" ? "Salvando..." : "Salvar"}
           </button>
         ) : null}
-      </label>
-      {estado === "salvo" ? <p className="mt-1 text-[11px] font-semibold text-emerald-500">Salvo. Os alertas já usam este valor.</p> : null}
+      </div>
+      {avisoDesde && !mudou ? <p className="mt-1 text-[11px] font-semibold text-violet-400">{avisoDesde}</p> : null}
+      {estado === "salvo" ? <p className="mt-1 text-[11px] font-semibold text-emerald-500">Salvo. Os alertas já usam estes valores.</p> : null}
       {estado === "erro" ? <p className="mt-1 text-[11px] font-semibold text-rose-500">{erro}</p> : null}
-      {!valor.trim() ? <p className="mt-1 text-[11px] text-slate-500">Em branco = R$ 130.</p> : null}
+      {!valor.trim() || !data ? (
+        <p className="mt-1 text-[11px] text-slate-500">
+          {[!valor.trim() ? "Máximo em branco = R$ 130" : "", !data ? "data em branco = últimos 14 dias" : ""].filter(Boolean).join("; ")}.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -3100,7 +3144,11 @@ function CartaoCampanha({ campanha, m, gasto30, gastoGoogle, googleIncompleto = 
               }`}
             >
               <strong>{alerta.titulo}</strong> · <span className="font-normal">{alerta.motivo}</span>
-              <span className="mt-0.5 block text-[10px] font-normal opacity-80">Últimos 14 dias</span>
+              <span className="mt-0.5 block text-[10px] font-normal opacity-80">
+                {campanha.medirAlertaDesde && campanha.medirAlertaDesde > somarDias(hojeNoFuso(), -13)
+                  ? `Desde ${campanha.medirAlertaDesde.slice(8, 10)}/${campanha.medirAlertaDesde.slice(5, 7)}`
+                  : "Últimos 14 dias"}
+              </span>
             </div>
           ))}
         </div>
@@ -3182,7 +3230,12 @@ function CartaoCampanha({ campanha, m, gasto30, gastoGoogle, googleIncompleto = 
         {veredicto ? <p className={`pl-[60px] text-xs font-semibold ${veredicto.classe}`}>{veredicto.texto}</p> : null}
       </div>
 
-      <LimitePorCliente campanhaId={campanha.id} limite={campanha.limitePorCliente ?? null} podeGerenciar={podeGerenciar} />
+      <LimitePorCliente
+        campanhaId={campanha.id}
+        limite={campanha.limitePorCliente ?? null}
+        desde={campanha.medirAlertaDesde ?? null}
+        podeGerenciar={podeGerenciar}
+      />
 
       <div className="grid grid-cols-2 gap-x-3 gap-y-4 border-t border-white/[0.08] pt-4 sm:grid-cols-4">
         <div>

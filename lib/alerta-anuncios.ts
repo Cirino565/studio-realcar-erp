@@ -58,6 +58,10 @@ export type ResumoCampanhaAlerta = NumerosCampanha & {
   nome: string;
   canal: string;
   limite: number;
+  /** Primeiro dia que entrou na conta (janela de 14 dias ou "medir a partir de"). */
+  desde: string;
+  /** Data escolhida no card (null = ultimos 14 dias). */
+  medirDesde: string | null;
   situacao: SituacaoCampanha;
   /** Campanha do Google cujo gasto no CRM nao bate com o que o Google mandou. */
   googleIncompleto: boolean;
@@ -95,12 +99,32 @@ export function formatarReais(valor: number) {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(valor);
 }
 
-/** Limite de cada campanha (coluna nova: lida direto do banco). */
-export async function limitesDasCampanhas(): Promise<Map<number, number | null>> {
+export type ConfigAlertaCampanha = { limite: number | null; desde: string | null };
+
+/** Limite e "medir a partir de" de cada campanha (colunas novas: lidas direto do banco). */
+export async function configAlertaDasCampanhas(): Promise<Map<number, ConfigAlertaCampanha>> {
+  type Linha = { id: number; limite: number | null; desde: string | null };
   const linhas = await prisma
-    .$queryRaw<Array<{ id: number; limite: number | null }>>`SELECT "id", "limiteAnuncioPorCliente" AS "limite" FROM "CampanhaMarketing"`
-    .catch(() => [] as Array<{ id: number; limite: number | null }>);
-  return new Map(linhas.map((linha) => [Number(linha.id), linha.limite == null ? null : Number(linha.limite)]));
+    .$queryRaw<Linha[]>`SELECT "id", "limiteAnuncioPorCliente" AS "limite", "medirAlertaDesde" AS "desde" FROM "CampanhaMarketing"`
+    .catch(() => [] as Linha[]);
+  return new Map(
+    linhas.map((linha) => [
+      Number(linha.id),
+      {
+        limite: linha.limite == null ? null : Number(linha.limite),
+        desde: linha.desde && /^\d{4}-\d{2}-\d{2}$/.test(linha.desde) ? linha.desde : null,
+      },
+    ]),
+  );
+}
+
+/** Inicio da conta de uma campanha: "medir a partir de" quando e mais recente que a janela. */
+export function inicioDaMedicao(janelaDe: string, desde: string | null | undefined) {
+  return desde && desde > janelaDe ? desde : janelaDe;
+}
+
+function diaCurtoBR(dia: string) {
+  return `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
 }
 
 export function limiteDaCampanha(valor: number | null | undefined) {
@@ -138,7 +162,7 @@ async function calcularComDados(
       select: { id: true, nome: true, canal: true, googleAdsCampanhaId: true },
       orderBy: { nome: "asc" },
     }),
-    limitesDasCampanhas(),
+    configAlertaDasCampanhas(),
   ]);
   if (campanhas.length === 0) {
     return { alertas: { calculadoEm: agora.toISOString(), de, ate: hoje, campanhas: [], alertas: [] }, dados: null };
@@ -153,15 +177,20 @@ async function calcularComDados(
   const googleIncompletos = await conferirGoogle(campanhas, hoje);
 
   const resumos: ResumoCampanhaAlerta[] = campanhas.map((campanha) => {
-    const limite = limiteDaCampanha(limites.get(campanha.id));
-    const numeros = numerosDaCampanha(campanha.id, de, hoje, dados);
-    const alertas = alertasDaCampanha(campanha, limite, numeros, de, hoje, dados);
+    const config = limites.get(campanha.id);
+    const limite = limiteDaCampanha(config?.limite);
+    // "Medir a partir de": ignora o que aconteceu antes (dentro dos 14 dias).
+    const deCampanha = inicioDaMedicao(de, config?.desde);
+    const numeros = numerosDaCampanha(campanha.id, deCampanha, hoje, dados);
+    const alertas = alertasDaCampanha(campanha, limite, numeros, deCampanha, hoje, dados);
     const googleIncompleto = googleIncompletos.has(campanha.id);
     return {
       campanhaId: campanha.id,
       nome: campanha.nome,
       canal: campanha.canal,
       limite,
+      desde: deCampanha,
+      medirDesde: config?.desde ?? null,
       ...numeros,
       situacao: alertas.some((alerta) => alerta.nivel === "vermelho")
         ? "pausar"
@@ -183,6 +212,8 @@ async function calcularComDados(
 
 export type LinhaDaSemana = NumerosCampanha & {
   nome: string;
+  /** Quando a campanha so conta a partir de uma data dentro da semana. */
+  medindoDesde?: string | null;
   situacao: SituacaoCampanha;
   alertas: AlertaAnuncio[];
   googleIncompleto: boolean;
@@ -199,13 +230,18 @@ export async function resumoDaSemana(agora: Date = new Date()): Promise<{ de: st
   const ate = somarDias(hoje, -1);
   const { alertas, dados } = await calcularComDados(agora);
   globalThis.__alertasAnuncios = { dia: hoje, dados: alertas };
-  const linhas = alertas.campanhas.map((campanha) => ({
-    ...(dados ? numerosDaCampanha(campanha.campanhaId, de, ate, dados) : { gasto: 0, clientes: 0, custoPorCliente: null, resultado: 0, agendadas: 0 }),
+  const vazio = { gasto: 0, clientes: 0, custoPorCliente: null, resultado: 0, agendadas: 0 };
+  const linhas = alertas.campanhas.map((campanha) => {
+    const deCampanha = inicioDaMedicao(de, campanha.medirDesde);
+    return {
+    ...(dados && deCampanha <= ate ? numerosDaCampanha(campanha.campanhaId, deCampanha, ate, dados) : vazio),
+    medindoDesde: deCampanha > de ? deCampanha : null,
     nome: campanha.nome,
     situacao: campanha.situacao,
     alertas: campanha.alertas,
     googleIncompleto: campanha.googleIncompleto,
-  }));
+    };
+  });
   return { de, ate, linhas };
 }
 
@@ -239,6 +275,8 @@ export function alertasDaCampanha(
   dados: DadosJanela,
 ): AlertaAnuncio[] {
   const base = { campanhaId: campanha.id, campanha: campanha.nome };
+  const janelaPadrao = somarDias(ate, -(DIAS_DO_ALERTA - 1));
+  const periodo = de > janelaPadrao ? `desde ${diaCurtoBR(de)}` : `em ${DIAS_DO_ALERTA} dias`;
   const reais = formatarReais;
   const lista: AlertaAnuncio[] = [];
 
@@ -248,7 +286,7 @@ export function alertasDaCampanha(
         ...base,
         nivel: "vermelho",
         titulo: "Gastou e ninguém fechou",
-        motivo: `${reais(n.gasto)} de anúncio em ${DIAS_DO_ALERTA} dias e nenhuma cliente paga${
+        motivo: `${reais(n.gasto)} de anúncio ${periodo} e nenhuma cliente paga${
           n.agendadas > 0 ? ` (${n.agendadas} agendada${n.agendadas === 1 ? "" : "s"}, ainda sem pagar)` : ""
         }.`,
       });
@@ -269,7 +307,7 @@ export function alertasDaCampanha(
       titulo: "Pause este anúncio",
       motivo: `${primeiraMaiuscula(partes.join("; e "))}. Foram ${reais(n.gasto)} de anúncio e ${n.clientes} cliente${
         n.clientes === 1 ? "" : "s"
-      } em ${DIAS_DO_ALERTA} dias.`,
+      } ${periodo}.`,
     });
     return lista;
   }

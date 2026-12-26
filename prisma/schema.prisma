@@ -605,6 +605,8 @@ model CampanhaMarketing {
   // Maximo que o dono aceita pagar de anuncio por cliente paga (vazio = R$ 130).
   // Base do alerta "Pause este anuncio" no Painel do Dono.
   limiteAnuncioPorCliente Float?
+  // Alertas e resumo de segunda contam so a partir deste dia (AAAA-MM-DD; vazio = ultimos 14 dias).
+  medirAlertaDesde String?
   leadsRelacionados Lead[]
   clientesAquisicao Cliente[]
   vendas            Venda[]
