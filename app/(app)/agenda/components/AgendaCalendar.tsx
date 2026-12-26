@@ -2499,7 +2499,9 @@ export default function AgendaCalendar({
                       (label) => (
                         <span
                           key={label}
-                          className="py-2 text-[0.68rem] font-semibold text-slate-500 dark:text-slate-400"
+                          className={`py-2 text-[0.68rem] font-semibold ${
+                            label === "Dom" ? "text-sky-600 dark:text-sky-300" : "text-slate-500 dark:text-slate-400"
+                          }`}
                         >
                           {label}
                         </span>
@@ -2519,6 +2521,7 @@ export default function AgendaCalendar({
                       const bloqueio = resumoMesAtual?.bloqueados.get(diaISO);
                       const fechado = Boolean(bloqueio) || Boolean(feriado && feriado.tipo !== "facultativo");
                       const motivoFechado = bloqueio || feriado?.nome || "";
+                      const domingo = day.getDay() === 0;
 
                       return (
                         <button
@@ -2546,7 +2549,9 @@ export default function AgendaCalendar({
                                 ? "bg-rose-50 text-rose-500 line-through decoration-rose-300 hover:bg-rose-100 dark:bg-rose-500/10 dark:text-rose-300"
                                 : todayDay
                                   ? "ring-1 ring-violet-400 text-violet-700 hover:bg-violet-50 dark:text-violet-200"
-                                  : inCurrentMonth
+                                  : domingo && inCurrentMonth
+                                    ? "bg-sky-50 text-sky-700 hover:bg-sky-100 dark:bg-sky-500/10 dark:text-sky-300"
+                                    : inCurrentMonth
                                     ? "text-slate-700 hover:bg-violet-50 hover:text-violet-700 dark:text-slate-200 dark:hover:bg-violet-500/10"
                                     : "text-slate-300 hover:bg-slate-50 dark:text-slate-600 dark:hover:bg-slate-800"
                           }`}
@@ -2570,6 +2575,9 @@ export default function AgendaCalendar({
                     </span>
                     <span className="inline-flex items-center gap-1.5">
                       <span className="size-3 rounded-full bg-rose-100 dark:bg-rose-500/20" /> Fechado
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="size-3 rounded-full bg-sky-100 dark:bg-sky-500/20" /> Domingo
                     </span>
                   </div>
 
