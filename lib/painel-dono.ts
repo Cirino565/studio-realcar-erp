@@ -1,6 +1,6 @@
-import { buscarIdsClientesComCliquePago, origemEhGoogleAds, origemEhInstagramAds } from "@/lib/atribuicao-campanha";
+import { origemEhGoogleAds, origemEhInstagramAds } from "@/lib/atribuicao-campanha";
 import { gerarContasFixasPendentes } from "@/lib/contas-fixas";
-import { resolverPeriodoGestao } from "@/lib/gestao";
+import { contaDasCampanhasNoPeriodo, resolverPeriodoGestao } from "@/lib/gestao";
 import { prisma } from "@/lib/prisma";
 import { entradaEhSinal } from "@/lib/receita-campanha";
 
@@ -77,9 +77,13 @@ export type PainelDono = {
   anuncios: {
     gasto: PorCanal;
     leads: PorCanal;
-    clientes: PorCanal;
-    renderam: PorCanal;
+    /** A partir daqui: a MESMA conta do card da campanha (so campanhas que gastaram). */
+    clientes: Record<Canal | "total", number>;
+    entrou: Record<Canal | "total", number>;
+    sobrou: Record<Canal | "total", number>;
     retorno: Record<Canal | "total", number | null>;
+    /** Venda de cliente antiga em campanha sem gasto no periodo (fora da conta). */
+    semGasto: number;
   };
 };
 
@@ -141,7 +145,7 @@ export async function obterPainelDono(parametros: {
   // tambem, para o "ainda a pagar" nunca ficar sem elas.
   await gerarContasFixasPendentes();
 
-  const [lancamentos, aPagarBase, vendasBase, clientesNovosBase, atendidosBase, leadsBase, campanhas, idsPagos] =
+  const [lancamentos, aPagarBase, vendasBase, clientesNovosBase, atendidosBase, leadsBase, campanhas] =
     await Promise.all([
       prisma.lancamento.findMany({
         where: { data: noPeriodo, statusPagamento: { notIn: ["Cancelado", "cancelado"] } },
@@ -196,7 +200,6 @@ export async function obterPainelDono(parametros: {
         select: { id: true, nome: true, origem: true, gclid: true, createdAt: true, campanha: { select: { nome: true } } },
       }),
       prisma.campanhaMarketing.findMany({ select: { id: true, nome: true, canal: true } }),
-      buscarIdsClientesComCliquePago(),
     ]);
 
   const campanhaPorId = new Map(campanhas.map((item) => [item.id, item]));
@@ -506,67 +509,30 @@ export async function obterPainelDono(parametros: {
     true,
   );
 
-  // Receita dos anuncios: mesma regra do "Entrou" das campanhas (venda fechada
-  // e paga, ou receita a mao que nao seja sinal, de cliente com clique pago).
-  const pagoPorClique = (clienteId?: number | null) => (clienteId == null ? true : idsPagos.has(clienteId));
-  const receitaVendas = vendasComValor
-    .filter((venda) => venda.campanhaId && pagoPorClique(venda.clienteId))
-    .map((venda) => ({
-      id: `rc-${venda.id}`,
-      data: iso(venda.data),
-      titulo: nomeCliente(venda.clienteId) ?? "Sem cliente",
-      detalhe: `${descricaoVenda(venda)} · ${nomeCampanha(venda.campanhaId)}`,
-      valor: venda.valorTotal,
-      href: linkCliente(venda.clienteId),
-      canal: canalDe(venda.campanhaId),
-      clienteId: venda.clienteId,
-      campanhaId: venda.campanhaId,
-    }));
-  const receitaManual = entradasPagas
-    .filter((item) => item.campanhaId && !item.venda && !entradaEhSinal(item) && pagoPorClique(item.clienteId) && item.valor > 0)
-    .map((item) => ({
-      id: `rm-${item.id}`,
-      data: iso(item.data),
-      titulo: nomeCliente(item.clienteId) ?? item.descricao,
-      detalhe: `${item.descricao} · ${nomeCampanha(item.campanhaId)}`,
-      valor: item.valor,
-      href: linkCliente(item.clienteId),
-      canal: canalDe(item.campanhaId),
-      clienteId: item.clienteId,
-      campanhaId: item.campanhaId,
-    }));
-  const renderam = porCanal([...receitaVendas, ...receitaManual]);
-
-  // Clientes dos anuncios: cadastrou pela campanha OU comprou pela campanha
-  // no periodo (com clique pago). Cada pessoa uma vez so.
-  const clientesAnuncio = new Map<number, ItemDetalhe & { canal: Canal }>();
-  for (const cliente of clientesNovosBase) {
-    if (!cliente.campanhaAquisicaoId || !idsPagos.has(cliente.id)) continue;
-    clientesAnuncio.set(cliente.id, {
-      id: `ca-${cliente.id}`,
-      data: iso(cliente.createdAt),
-      titulo: cliente.nome,
-      detalhe: `Cadastrada pela campanha ${nomeCampanha(cliente.campanhaAquisicaoId)}`,
-      valor: null,
-      href: linkCliente(cliente.id),
-      canal: canalDe(cliente.campanhaAquisicaoId),
-    });
+  // Clientes, entrou, sobrou e retorno: a mesma conta do card da campanha e
+  // da Visao completa (anuncio com impostos, taxas e custo dos atendimentos).
+  const conta = await contaDasCampanhasNoPeriodo(periodo.inicioISO, periodo.fimInclusivoISO);
+  const zerado = () => ({ google: 0, instagram: 0, outros: 0, total: 0 });
+  const clientesConta = zerado();
+  const entrouConta = zerado();
+  const sobrouConta = zerado();
+  const gastoConta = zerado();
+  let semGasto = 0;
+  for (const campanha of conta.campanhas) {
+    if (campanha.semGasto) {
+      semGasto += campanha.receitaBruta;
+      continue;
+    }
+    const canal = canalDaCampanha(campanha.canal);
+    for (const chave of [canal, "total"] as const) {
+      clientesConta[chave] += campanha.clientes;
+      entrouConta[chave] += campanha.receitaBruta;
+      sobrouConta[chave] += campanha.resultado;
+      gastoConta[chave] += campanha.investimento;
+    }
   }
-  for (const item of [...receitaVendas, ...receitaManual]) {
-    if (item.clienteId == null || clientesAnuncio.has(item.clienteId)) continue;
-    clientesAnuncio.set(item.clienteId, {
-      id: `ca-${item.clienteId}`,
-      data: item.data,
-      titulo: item.titulo,
-      detalhe: `Comprou pela campanha ${nomeCampanha(item.campanhaId)}`,
-      valor: null,
-      href: item.href,
-      canal: item.canal,
-    });
-  }
-  const clientesAds = porCanal(Array.from(clientesAnuncio.values()), true);
-
-  const retornoDe = (receita: number, custo: number) => (custo > 0 ? arred(receita / custo) : null);
+  const retornoDe = (canal: Canal | "total") =>
+    gastoConta[canal] > 0 ? arred(1 + sobrouConta[canal] / gastoConta[canal]) : null;
 
   return {
     periodo: {
@@ -608,14 +574,16 @@ export async function obterPainelDono(parametros: {
     anuncios: {
       gasto,
       leads,
-      clientes: clientesAds,
-      renderam,
+      clientes: clientesConta,
+      entrou: entrouConta,
+      sobrou: sobrouConta,
       retorno: {
-        google: retornoDe(renderam.google.valor, gasto.google.valor),
-        instagram: retornoDe(renderam.instagram.valor, gasto.instagram.valor),
-        outros: retornoDe(renderam.outros.valor, gasto.outros.valor),
-        total: retornoDe(renderam.total.valor, gasto.total.valor),
+        google: retornoDe("google"),
+        instagram: retornoDe("instagram"),
+        outros: retornoDe("outros"),
+        total: retornoDe("total"),
       },
+      semGasto: arred(semGasto),
     },
   };
 }

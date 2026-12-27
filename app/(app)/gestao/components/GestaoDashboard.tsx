@@ -390,44 +390,19 @@ function InsightCard({ insight }: { insight: GestaoInsight }) {
 }
 
 export default function GestaoDashboard({ data }: Props) {
-  const saldoPositivo = data.financeiro.saldoRealizado >= 0;
-  const resultadoPositivo = data.financeiro.resultadoGerencial >= 0;
 
   return (
     <div className="min-w-0 space-y-5 pb-4">
       <ResultadoSimples financeiro={data.financeiro} />
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard
-          title="Receita recebida"
-          value={formatarMoeda(data.financeiro.receitaRecebida)}
-          detail={`Líquido após taxas: ${formatarMoeda(data.financeiro.receitaLiquidaRecebida)}. Taxas: ${formatarMoeda(data.financeiro.taxasRecebimento)}.`}
-          icon={CircleDollarSign}
-          tone="emerald"
-          variation={data.financeiro.variacaoReceita}
-        />
-        <MetricCard
-          title="Resultado gerencial"
-          value={formatarMoeda(data.financeiro.resultadoGerencial)}
-          detail={`Receita líquida menos custos diretos e ${formatarMoeda(data.financeiro.despesasOperacionaisPagas)} em despesas operacionais pagas.`}
-          icon={TrendingUp}
-          tone={resultadoPositivo ? "violet" : "rose"}
-        />
-        <MetricCard
-          title="Margem após custos diretos"
-          value={formatarPercentual(data.financeiro.margemDiretaPercentual)}
-          detail={`${formatarMoeda(data.financeiro.taxasRecebimento)} em taxas e ${formatarMoeda(data.financeiro.custoDiretoTotal)} em custos diretos.`}
-          icon={Gauge}
-          tone="cyan"
-        />
-        <MetricCard
-          title="Saldo de caixa realizado"
-          value={formatarMoeda(data.financeiro.saldoRealizado)}
-          detail={`Receita líquida recebida menos ${formatarMoeda(data.financeiro.despesasPagas)} em todas as saídas pagas.`}
-          icon={WalletCards}
-          tone={saldoPositivo ? "blue" : "rose"}
-        />
-      </section>
+      <p className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-xs leading-5 text-slate-600">
+        Aqui é o <strong>lucro</strong> do período (tirando material e despesas). Quanto entrou e saiu no caixa, com
+        cada lançamento para conferir, fica no{" "}
+        <Link href="/painel-dono" className="font-semibold text-violet-700 underline">
+          Resumo do mês
+        </Link>
+        .
+      </p>
 
       <section className="grid gap-4 xl:grid-cols-[1.2fr_0.8fr]">
         <div className="premium-card p-4 sm:p-5">

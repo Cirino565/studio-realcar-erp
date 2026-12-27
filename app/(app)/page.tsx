@@ -377,7 +377,14 @@ export default async function Home() {
         // Conta fixa ainda nao paga nao e despesa realizada.
         NOT: { tipo: "SAIDA", statusPagamento: "Pendente" },
       },
-      select: { tipo: true, valor: true, statusPagamento: true },
+      select: {
+        tipo: true,
+        valor: true,
+        statusPagamento: true,
+        taxaPagamento: true,
+        data: true,
+        venda: { select: { situacao: true } },
+      },
     }),
 
     prisma.cliente.count(),
@@ -501,13 +508,20 @@ export default async function Home() {
     0,
   );
 
-  const entradasMes = lancamentosMes
-    .filter((item) => item.tipo === "ENTRADA")
-    .reduce((total, item) => total + item.valor, 0);
+  // Mesma conta do "Como está o mês" do Painel do Dono: so o que ja foi pago,
+  // e as taxas da maquininha entram nas saidas (os numeros batem entre as telas).
+  const pagoAtivo = (item: (typeof lancamentosMes)[number]) =>
+    item.statusPagamento.toLowerCase() === "pago" && item.venda?.situacao !== "CANCELADA";
+  const entradasPagasMes = lancamentosMes.filter(
+    (item) => item.tipo === "ENTRADA" && pagoAtivo(item) && item.data <= agora,
+  );
+  const entradasMes = entradasPagasMes.reduce((total, item) => total + item.valor, 0);
 
-  const saidasMes = lancamentosMes
-    .filter((item) => item.tipo === "SAIDA")
-    .reduce((total, item) => total + item.valor, 0);
+  const saidasMes =
+    lancamentosMes
+      .filter((item) => item.tipo === "SAIDA" && pagoAtivo(item))
+      .reduce((total, item) => total + item.valor, 0) +
+    entradasPagasMes.reduce((total, item) => total + Math.max(0, item.taxaPagamento || 0), 0);
 
   const saldoMes = entradasMes - saidasMes;
 
@@ -1191,7 +1205,7 @@ export default async function Home() {
               </p>
             </div>
             <div className="rounded-2xl bg-slate-50 p-4">
-              <p className="text-xs font-bold text-slate-600">Saídas</p>
+              <p className="text-xs font-bold text-slate-600">Saídas (com taxas)</p>
               <p className="mt-1 text-xl font-bold text-slate-950">{formatarMoeda(saidasMes)}</p>
             </div>
             <div className="rounded-2xl bg-cyan-50 p-4">
@@ -1211,8 +1225,8 @@ export default async function Home() {
           </div>
 
           <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
-            <Link href="/relatorios" className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-700 hover:border-violet-200 hover:text-violet-700">
-              Relatórios
+            <Link href="/painel-dono" className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-700 hover:border-violet-200 hover:text-violet-700">
+              Painel do Dono
               <ArrowUpRight className="size-4" />
             </Link>
             <Link href="/automacoes" className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-700 hover:border-violet-200 hover:text-violet-700">

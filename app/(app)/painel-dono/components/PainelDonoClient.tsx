@@ -341,11 +341,6 @@ const NOMES_CANAL: Record<Canal | "total", string> = {
   total: "Total",
 };
 
-function textoRetorno(valor: number | null) {
-  if (valor === null) return "—";
-  return `${formatarMoeda(valor)} por R$ 1`;
-}
-
 // Aviso: mensagens automaticas do WhatsApp que nao sairam hoje.
 function FalhasWhatsappAviso({ falhas }: { falhas: FalhaWhatsapp[] }) {
   if (falhas.length === 0) return null;
@@ -407,7 +402,7 @@ export default function PainelDonoClient({
   const sobraFinalPositiva = dados.sobraDepoisDePagar >= 0;
 
   const canais: Array<Canal | "total"> = ["google", "instagram"];
-  if (anuncios.gasto.outros.valor > 0 || anuncios.renderam.outros.valor > 0 || anuncios.clientes.outros.valor > 0) {
+  if (anuncios.gasto.outros.valor > 0 || anuncios.entrou.outros > 0 || anuncios.clientes.outros > 0) {
     canais.push("outros");
   }
   canais.push("total");
@@ -573,8 +568,8 @@ export default function PainelDonoClient({
       {/* ---------------------------------------------- Bloco 3 */}
       <Bloco
         titulo="Anúncios"
-        resumo={`Gastou ${formatarMoeda(anuncios.gasto.total.valor)} · ${anuncios.clientes.total.valor} ${anuncios.clientes.total.valor === 1 ? "cliente" : "clientes"} · renderam ${formatarMoeda(anuncios.renderam.total.valor)}`}
-        descricao="Só conta quem veio de clique pago (Google Ads ou Instagram Ads). Cliente do anúncio = cadastrou ou comprou pelo anúncio no período."
+        resumo={`Gastou ${formatarMoeda(anuncios.gasto.total.valor)} · ${anuncios.clientes.total} ${anuncios.clientes.total === 1 ? "cliente" : "clientes"} · sobrou ${formatarMoeda(anuncios.sobrou.total)}`}
+        descricao="Mesma conta do card de cada campanha: só clientes do clique pago, atendidas e pagas no período; o que sobrou já tira anúncio com impostos, taxas e custo dos atendimentos."
       >
         <div className="overflow-x-auto">
           <div className="grid min-w-[560px] gap-x-3" style={{ gridTemplateColumns: `minmax(150px,1.2fr) repeat(${canais.length}, minmax(110px,1fr))` }}>
@@ -599,21 +594,31 @@ export default function PainelDonoClient({
               </span>
             ))}
 
-            <span className="border-t border-slate-100 py-2 text-sm text-slate-600">Clientes</span>
+            <span className="border-t border-slate-100 py-2 text-sm text-slate-600">Clientes pagas</span>
             {canais.map((canal) => (
               <span key={canal} className="border-t border-slate-100 py-2 text-right text-sm font-semibold text-slate-900">
-                <Valor numero={anuncios.clientes[canal]} titulo={`Clientes dos anúncios · ${NOMES_CANAL[canal]}`} subtitulo="cadastrou ou comprou pelo anúncio" contagem abrir={abrir} />
+                {anuncios.clientes[canal]}
               </span>
             ))}
 
-            <span className="border-t border-slate-100 py-2 text-sm text-slate-600">Quanto renderam</span>
+            <span className="border-t border-slate-100 py-2 text-sm text-slate-600">Entrou</span>
             {canais.map((canal) => (
-              <span key={canal} className="border-t border-slate-100 py-2 text-right text-sm font-semibold text-emerald-700">
-                <Valor numero={anuncios.renderam[canal]} titulo={`Quanto os clientes dos anúncios renderam · ${NOMES_CANAL[canal]}`} subtitulo="vendas fechadas e pagas" abrir={abrir} />
+              <span key={canal} className="border-t border-slate-100 py-2 text-right text-sm font-semibold text-slate-900">
+                {formatarMoeda(anuncios.entrou[canal])}
               </span>
             ))}
 
-            <span className="border-t border-slate-200 py-2 text-sm font-semibold text-slate-700">Retorno</span>
+            <span className="border-t border-slate-100 py-2 text-sm text-slate-600">Sobrou depois de tudo</span>
+            {canais.map((canal) => (
+              <span
+                key={canal}
+                className={`border-t border-slate-100 py-2 text-right text-sm font-bold ${anuncios.sobrou[canal] >= 0 ? "text-emerald-700" : "text-rose-700"}`}
+              >
+                {formatarMoeda(anuncios.sobrou[canal])}
+              </span>
+            ))}
+
+            <span className="border-t border-slate-200 py-2 text-sm font-semibold text-slate-700">Para cada R$ 1 gasto</span>
             {canais.map((canal) => {
               const retorno = anuncios.retorno[canal];
               return (
@@ -621,14 +626,20 @@ export default function PainelDonoClient({
                   key={canal}
                   className={`border-t border-slate-200 py-2 text-right text-sm font-bold ${retorno === null ? "text-slate-400" : retorno >= 1 ? "text-emerald-700" : "text-rose-700"}`}
                 >
-                  {textoRetorno(retorno)}
+                  {retorno === null ? "—" : `voltou ${formatarMoeda(retorno)}`}
                 </span>
               );
             })}
           </div>
         </div>
         <p className="mt-3 text-[11px] leading-4 text-slate-500">
-          Retorno = quanto voltou em vendas para cada R$ 1 gasto no anúncio. O gasto do Google entra sozinho; o do Instagram só aparece quando é lançado em Marketing &gt; Mais &gt; Lançar custo.
+          &quot;Voltou&quot; já tira taxas e custo dos atendimentos: abaixo de R$ 1,00 é prejuízo. O gasto do Google e do Instagram entra sozinho.
+          {anuncios.semGasto > 0
+            ? ` ${formatarMoeda(anuncios.semGasto)} de venda de cliente antiga em campanha sem gasto no período ficou fora da conta.`
+            : ""}{" "}
+          <a href="/gestao" className="font-semibold text-violet-700 underline">
+            Ver campanha por campanha
+          </a>
         </p>
       </Bloco>
 

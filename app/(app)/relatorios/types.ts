@@ -2,7 +2,7 @@ import type { RetornoDados } from "./retorno";
 
 export type PeriodoRelatorio = "todos" | "mes" | "trimestre" | "ano";
 
-export type AbaRelatorio = "visao" | "financeiro" | "agenda" | "clientes" | "retorno" | "estoque";
+export type AbaRelatorio = "financeiro" | "agenda" | "clientes" | "retorno" | "estoque";
 
 export type ClienteRelatorio = {
   id: number;
@@ -49,33 +49,10 @@ export type ProdutoRelatorio = {
   fornecedorNome: string | null;
 };
 
-export type LeadRelatorio = {
-  id: number;
-  nome: string;
-  origem: string | null;
-  interesse: string | null;
-  etapa: string;
-  valorPrevisto: number;
-  createdAt: string;
-};
-
-export type CampanhaRelatorio = {
-  id: number;
-  nome: string;
-  canal: string;
-  investimento: number;
-  leads: number;
-  status: string;
-  inicio: string | null;
-  fim: string | null;
-};
-
 export type RelatoriosData = {
   clientes: ClienteRelatorio[];
   agendamentos: AgendamentoRelatorio[];
   lancamentos: LancamentoRelatorio[];
   produtos: ProdutoRelatorio[];
-  leads: LeadRelatorio[];
-  campanhas: CampanhaRelatorio[];
   retorno: RetornoDados;
 };

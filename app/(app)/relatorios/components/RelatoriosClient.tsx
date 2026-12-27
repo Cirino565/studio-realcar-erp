@@ -2,19 +2,14 @@
 
 import { useMemo, useState } from "react";
 import {
-  Activity,
   AlertTriangle,
-  BarChart3,
   CalendarDays,
   ChevronRight,
   Download,
-  LineChart,
   PackageSearch,
   PieChart,
   Search,
   Sparkles,
-  TrendingDown,
-  TrendingUp,
   Users,
 } from "lucide-react";
 
@@ -37,15 +32,6 @@ type Props = {
   data: RelatoriosData;
 };
 
-type ResumoFinanceiro = {
-  receita: number;
-  despesas: number;
-  saldo: number;
-  margem: number;
-  ticketMedio: number;
-  entradas: number;
-  saidas: number;
-};
 
 type BarItem = {
   label: string;
@@ -61,7 +47,6 @@ const periodoOptions: { value: PeriodoRelatorio; label: string }[] = [
 ];
 
 const abas: { value: AbaRelatorio; label: string }[] = [
-  { value: "visao", label: "Visão geral" },
   { value: "financeiro", label: "Financeiro" },
   { value: "agenda", label: "Agenda" },
   { value: "clientes", label: "Clientes" },
@@ -96,23 +81,6 @@ function isWithinPeriod(value: string, periodo: PeriodoRelatorio) {
   return date.getFullYear() === now.getFullYear();
 }
 
-function calcularResumoFinanceiro(lancamentos: LancamentoRelatorio[], clientes: ClienteRelatorio[]): ResumoFinanceiro {
-  const entradas = lancamentos.filter((item) => item.tipo === "ENTRADA");
-  const saidas = lancamentos.filter((item) => item.tipo === "SAIDA");
-  const receita = entradas.reduce((acc, item) => acc + item.valor, 0);
-  const despesas = saidas.reduce((acc, item) => acc + item.valor, 0);
-  const saldo = receita - despesas;
-
-  return {
-    receita,
-    despesas,
-    saldo,
-    margem: receita > 0 ? (saldo / receita) * 100 : 0,
-    ticketMedio: clientes.length > 0 ? receita / clientes.length : 0,
-    entradas: entradas.length,
-    saidas: saidas.length,
-  };
-}
 
 function agruparPorCategoria(lancamentos: LancamentoRelatorio[], tipo: "ENTRADA" | "SAIDA") {
   const map = new Map<string, number>();
@@ -155,36 +123,6 @@ function agruparStatusAgenda(agendamentos: AgendamentoRelatorio[]) {
     .sort((a, b) => b.value - a.value);
 }
 
-function calcularFluxoMensal(lancamentos: LancamentoRelatorio[]) {
-  const meses = Array.from({ length: 6 }, (_, index) => {
-    const date = new Date();
-    date.setDate(1);
-    date.setMonth(date.getMonth() - (5 - index));
-
-    return {
-      key: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`,
-      label: date.toLocaleDateString("pt-BR", { month: "short" }).replace(".", ""),
-      receita: 0,
-      despesas: 0,
-    };
-  });
-
-  lancamentos.forEach((item) => {
-    const date = new Date(item.data);
-    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-    const mes = meses.find((mesItem) => mesItem.key === key);
-
-    if (!mes) return;
-
-    if (item.tipo === "ENTRADA") {
-      mes.receita += item.valor;
-    } else if (item.tipo === "SAIDA") {
-      mes.despesas += item.valor;
-    }
-  });
-
-  return meses;
-}
 
 function gerarCsv(data: RelatoriosData, periodo: PeriodoRelatorio) {
   const linhas = [
@@ -244,42 +182,6 @@ function baixarRelatorio(data: RelatoriosData, periodo: PeriodoRelatorio) {
   URL.revokeObjectURL(url);
 }
 
-function MetricCard({
-  title,
-  value,
-  description,
-  icon: Icon,
-  tone = "neutral",
-}: {
-  title: string;
-  value: string;
-  description: string;
-  icon: typeof BarChart3;
-  tone?: "neutral" | "success" | "danger" | "warning" | "info";
-}) {
-  const toneClass = {
-    neutral: "from-white/[0.12] to-white/[0.06] text-white",
-    success: "from-emerald-400/20 to-emerald-400/[0.06] text-emerald-200",
-    danger: "from-rose-400/20 to-rose-400/[0.06] text-rose-200",
-    warning: "from-amber-400/20 to-amber-400/[0.06] text-amber-200",
-    info: "from-cyan-400/20 to-cyan-400/[0.06] text-cyan-200",
-  }[tone];
-
-  return (
-    <div className="rounded-3xl border border-white/[0.12] bg-white/[0.08] p-5 shadow-2xl shadow-black/10 backdrop-blur-xl sm:p-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium text-slate-300">{title}</p>
-          <p className="mt-3 text-2xl font-semibold tracking-tight text-white sm:text-3xl">{value}</p>
-          <p className="mt-2 text-xs leading-5 text-slate-400">{description}</p>
-        </div>
-        <div className={`rounded-2xl bg-gradient-to-br p-3 ${toneClass}`}>
-          <Icon className="h-5 w-5" />
-        </div>
-      </div>
-    </div>
-  );
-}
 
 function BarList({ title, items, currency = false }: { title: string; items: BarItem[]; currency?: boolean }) {
   const max = Math.max(...items.map((item) => item.value), 1);
@@ -321,44 +223,6 @@ function BarList({ title, items, currency = false }: { title: string; items: Bar
   );
 }
 
-function FluxoMensal({ lancamentos }: { lancamentos: LancamentoRelatorio[] }) {
-  const fluxo = calcularFluxoMensal(lancamentos);
-  const max = Math.max(...fluxo.flatMap((item) => [item.receita, item.despesas]), 1);
-
-  return (
-    <section className="rounded-3xl border border-white/[0.12] bg-white/[0.08] p-5 shadow-2xl shadow-black/10 backdrop-blur-xl sm:p-6">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold text-white">Fluxo dos últimos 6 meses</h2>
-          <p className="mt-1 text-sm text-slate-400">Comparativo visual de entradas e saídas.</p>
-        </div>
-        <LineChart className="h-5 w-5 text-slate-400" />
-      </div>
-
-      <div className="mt-6 grid grid-cols-6 gap-3 sm:gap-5">
-        {fluxo.map((item) => {
-          const receitaHeight = Math.max((item.receita / max) * 100, item.receita > 0 ? 8 : 0);
-          const despesaHeight = Math.max((item.despesas / max) * 100, item.despesas > 0 ? 8 : 0);
-
-          return (
-            <div key={item.key} className="flex min-h-48 flex-col justify-end gap-3">
-              <div className="flex flex-1 items-end justify-center gap-1.5 rounded-2xl bg-slate-950/35 p-2">
-                <div className="w-3 rounded-full bg-emerald-300/75 sm:w-4" style={{ height: `${receitaHeight}%` }} title={formatarMoeda(item.receita)} />
-                <div className="w-3 rounded-full bg-rose-300/75 sm:w-4" style={{ height: `${despesaHeight}%` }} title={formatarMoeda(item.despesas)} />
-              </div>
-              <p className="text-center text-xs font-medium uppercase text-slate-400">{item.label}</p>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="mt-5 flex flex-wrap gap-4 text-xs text-slate-400">
-        <span className="inline-flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-emerald-300/75" />Entradas</span>
-        <span className="inline-flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-rose-300/75" />Saídas</span>
-      </div>
-    </section>
-  );
-}
 
 function ProdutosCriticos({ produtos }: { produtos: ProdutoRelatorio[] }) {
   const criticos = produtos
@@ -507,7 +371,7 @@ function TabelaLancamentos({ lancamentos }: { lancamentos: LancamentoRelatorio[]
 
 export default function RelatoriosClient({ data }: Props) {
   const [periodo, setPeriodo] = useState<PeriodoRelatorio>("mes");
-  const [aba, setAba] = useState<AbaRelatorio>("visao");
+  const [aba, setAba] = useState<AbaRelatorio>("financeiro");
   const [busca, setBusca] = useState("");
 
   const termoBusca = normalizarTexto(busca.trim());
@@ -522,15 +386,7 @@ export default function RelatoriosClient({ data }: Props) {
     [data.agendamentos, periodo]
   );
 
-  const clientesFiltrados = useMemo(
-    () => data.clientes.filter((item) => isWithinPeriod(item.createdAt, periodo) || periodo === "todos"),
-    [data.clientes, periodo]
-  );
 
-  const resumo = useMemo(
-    () => calcularResumoFinanceiro(lancamentosFiltrados, data.clientes),
-    [data.clientes, lancamentosFiltrados]
-  );
 
   const produtosAtivos = data.produtos.filter(
     (produto) => produto.status.toLowerCase() === "ativo",
@@ -544,9 +400,6 @@ export default function RelatoriosClient({ data }: Props) {
     (acc, produto) => acc + produto.quantidade * produto.valorCompra,
     0,
   );
-  const campanhasInvestimento = data.campanhas.reduce((acc, campanha) => acc + campanha.investimento, 0);
-  const leadsPeriodo = data.leads.filter((lead) => isWithinPeriod(lead.createdAt, periodo));
-  const conversaoEstimativa = leadsPeriodo.length > 0 ? (clientesFiltrados.length / (clientesFiltrados.length + leadsPeriodo.length)) * 100 : 0;
 
   const categoriasReceita = useMemo(() => agruparPorCategoria(lancamentosFiltrados, "ENTRADA"), [lancamentosFiltrados]);
   const categoriasDespesa = useMemo(() => agruparPorCategoria(lancamentosFiltrados, "SAIDA"), [lancamentosFiltrados]);
@@ -653,56 +506,14 @@ export default function RelatoriosClient({ data }: Props) {
         </div>
       </section>
 
-      <section className={aba === "retorno" ? "hidden" : "grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4"}>
-        <MetricCard title="Receita" value={formatarMoeda(resumo.receita)} description={`${resumo.entradas} entrada(s) no período`} icon={TrendingUp} tone="success" />
-        <MetricCard title="Despesas" value={formatarMoeda(resumo.despesas)} description={`${resumo.saidas} saída(s) no período`} icon={TrendingDown} tone="danger" />
-        <MetricCard title="Saldo operacional" value={formatarMoeda(resumo.saldo)} description={`Margem de ${resumo.margem.toFixed(0)}%`} icon={Activity} tone={resumo.saldo >= 0 ? "info" : "warning"} />
-        <MetricCard title="Ticket médio" value={formatarMoeda(resumo.ticketMedio)} description="Receita dividida pela base total" icon={BarChart3} tone="neutral" />
-      </section>
-
-      {aba === "visao" ? (
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-          <FluxoMensal lancamentos={data.lancamentos} />
-          <section className="rounded-3xl border border-white/[0.12] bg-white/[0.08] p-5 shadow-2xl shadow-black/10 backdrop-blur-xl sm:p-6">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-semibold text-white">Resumo executivo</h2>
-                <p className="mt-1 text-sm text-slate-400">Indicadores combinados da operação.</p>
-              </div>
-              <Activity className="h-5 w-5 text-slate-400" />
-            </div>
-
-            <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="rounded-2xl border border-white/[0.10] bg-slate-950/35 p-4">
-                <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Clientes</p>
-                <p className="mt-3 text-2xl font-semibold text-white">{data.clientes.length}</p>
-                <p className="mt-1 text-sm text-slate-400">{clientesFiltrados.length} novo(s) no período</p>
-              </div>
-              <div className="rounded-2xl border border-white/[0.10] bg-slate-950/35 p-4">
-                <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Agenda</p>
-                <p className="mt-3 text-2xl font-semibold text-white">{agendamentosFiltrados.length}</p>
-                <p className="mt-1 text-sm text-slate-400">atendimento(s) filtrados</p>
-              </div>
-              <div className="rounded-2xl border border-white/[0.10] bg-slate-950/35 p-4">
-                <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Estoque</p>
-                <p className="mt-3 text-2xl font-semibold text-white">{formatarMoeda(valorEstoque)}</p>
-                <p className="mt-1 text-sm text-slate-400">{produtosCriticos.length} produto(s) em atenção</p>
-              </div>
-              <div className="rounded-2xl border border-white/[0.10] bg-slate-950/35 p-4">
-                <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Marketing</p>
-                <p className="mt-3 text-2xl font-semibold text-white">{leadsPeriodo.length}</p>
-                <p className="mt-1 text-sm text-slate-400">{formatarMoeda(campanhasInvestimento)} investidos · conversão {conversaoEstimativa.toFixed(0)}%</p>
-              </div>
-            </div>
-          </section>
-          <BarList title="Receitas por categoria" items={categoriasReceita} currency />
-          <RankingClientes clientes={data.clientes} agendamentos={data.agendamentos} />
-        </div>
-      ) : null}
+      <p className="rounded-2xl border border-white/[0.10] bg-white/[0.05] px-4 py-3 text-xs leading-5 text-slate-300">
+        Quanto entrou, saiu e sobrou fica no <a href="/painel-dono" className="font-semibold text-cyan-200 underline">Resumo do mês</a>;
+        a evolução mês a mês, na aba <a href="/gestao?aba=meses" className="font-semibold text-cyan-200 underline">Mês a mês</a>.
+        Aqui ficam as listas para conferir e exportar.
+      </p>
 
       {aba === "financeiro" ? (
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-          <FluxoMensal lancamentos={data.lancamentos} />
           <BarList title="Despesas por categoria" items={categoriasDespesa} currency />
           <BarList title="Receitas por categoria" items={categoriasReceita} currency />
           <TabelaLancamentos lancamentos={lancamentosBuscados} />

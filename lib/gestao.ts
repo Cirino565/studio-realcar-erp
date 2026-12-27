@@ -1364,7 +1364,7 @@ export async function obterDadosGestao(
  * Conta das campanhas no periodo, igual ao card do Marketing
  * (calcularMetricasPeriodo com os mesmos movimentos).
  */
-async function contaDasCampanhasNoPeriodo(de: string, ate: string) {
+export async function contaDasCampanhasNoPeriodo(de: string, ate: string) {
   const dados = await carregarMovimentosDoPeriodo(null, de, ate);
   const ids = new Set<number>();
   for (const venda of dados.movimentos.vendas) if (typeof venda.campanhaId === "number") ids.add(venda.campanhaId);

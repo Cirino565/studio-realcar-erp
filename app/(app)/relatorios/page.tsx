@@ -7,7 +7,7 @@ import { diaSaoPaulo } from "./retorno";
 
 export default async function RelatoriosPage() {
   await requirePagePermission("relatorios.visualizar");
-  const [clientes, agendamentos, lancamentos, produtos, leads, campanhas] =
+  const [clientes, agendamentos, lancamentos, produtos] =
     await Promise.all([
       prisma.cliente.findMany({ orderBy: { createdAt: "desc" } }),
       prisma.agendamento.findMany({
@@ -40,8 +40,6 @@ export default async function RelatoriosPage() {
         },
         orderBy: { nome: "asc" },
       }),
-      prisma.lead.findMany({ orderBy: { createdAt: "desc" } }),
-      prisma.campanhaMarketing.findMany({ orderBy: { createdAt: "desc" } }),
     ]);
 
   // Dados do indicador de retorno (aba Retorno): so o necessario, bem enxuto.
@@ -105,25 +103,6 @@ export default async function RelatoriosPage() {
       valorVenda: produto.valorVenda,
       status: produto.status,
       fornecedorNome: produto.fornecedor?.nome ?? null,
-    })),
-    leads: leads.map((lead) => ({
-      id: lead.id,
-      nome: lead.nome,
-      origem: lead.origem,
-      interesse: lead.interesse,
-      etapa: lead.etapa,
-      valorPrevisto: lead.valorPrevisto,
-      createdAt: lead.createdAt.toISOString(),
-    })),
-    campanhas: campanhas.map((campanha) => ({
-      id: campanha.id,
-      nome: campanha.nome,
-      canal: campanha.canal,
-      investimento: campanha.investimento,
-      leads: campanha.leads,
-      status: campanha.status,
-      inicio: campanha.inicio?.toISOString() ?? null,
-      fim: campanha.fim?.toISOString() ?? null,
     })),
     retorno: {
       visitas: atendidosRetorno.map((item) => ({
