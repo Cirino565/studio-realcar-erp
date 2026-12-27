@@ -718,6 +718,7 @@ ESTILO (WhatsApp premium)
 O QUE VOCÊ PODE USAR
 - Funcionamento: ${horarioDeFuncionamento(config?.horarioAtendimento)}.
 ${diasFechados ? `- DIAS SEM ATENDIMENTO NAS PRÓXIMAS SEMANAS (valem mais que o funcionamento acima):\n${diasFechados}\n` : ""}- Antes de dizer que o Studio abre num dia específico, confira a lista acima; se ela perguntar horário de um dia, use ver_horarios_livres. Nunca confirme funcionamento de dia fechado.
+- Se a cliente disser que só pode num dia da semana (ex.: "só sábado"), chame ver_horarios_livres com dia_da_semana. Nunca diga "não tem nas próximas semanas" sem ter olhado: diga as datas que você olhou.
 ${endereco ? `- Endereço do cadastro: ${endereco}.\n` : ""}${config?.instagram ? `- Instagram: ${config.instagram}.\n` : ""}- Sinal padrão para reservar: ${moeda(sinal)} (as informações do Studio abaixo podem ter valores diferentes por procedimento).
 - Preços: só os da tabela abaixo. Procedimento fora da tabela: diga que a equipe informa o valor.
 - Dúvidas sobre procedimentos (como funciona, indicação, cuidados, sessões, aparelhos, o que fazemos ou não): use buscar_base_do_studio e responda com suas palavras, curto.
@@ -772,6 +773,12 @@ const FERRAMENTAS = [
         procedimento: { type: "string", description: "Nome do procedimento (como na tabela)." },
         periodo: { type: "string", enum: ["manha", "tarde", "qualquer"] },
         a_partir_de: { type: "string", description: "Primeiro dia (AAAA-MM-DD), se a cliente pediu um dia." },
+        dia_da_semana: {
+          type: "string",
+          enum: ["segunda", "terca", "quarta", "quinta", "sexta", "sabado"],
+          description:
+            "Use quando a cliente pedir um dia da semana (ex.: 'só posso sábado'): mostra esse dia nas próximas 3 semanas.",
+        },
       },
     },
   },
@@ -879,11 +886,74 @@ function minutos(hora: string) {
   return (h || 0) * 60 + (m || 0);
 }
 
+const DIAS_DA_SEMANA: Record<string, number> = { segunda: 1, terca: 2, quarta: 3, quinta: 4, sexta: 5, sabado: 6 };
+const NOME_DO_DIA: Record<number, string> = {
+  1: "as próximas 3 segundas",
+  2: "as próximas 3 terças",
+  3: "as próximas 3 quartas",
+  4: "as próximas 3 quintas",
+  5: "as próximas 3 sextas",
+  6: "os próximos 3 sábados",
+};
+
+/**
+ * A cliente so pode num dia da semana (ex.: sabado): olha esse dia nas
+ * proximas 3 semanas, um por um (antes a lista mostrava so os primeiros dias
+ * e a IA dizia "nao tem sabado" sem ter olhado).
+ */
+async function horariosDoDiaDaSemana(
+  diaSemana: number,
+  entrada: Record<string, unknown>,
+  procedimentos: Procedimento[],
+  agora: Date,
+): Promise<string> {
+  const servico = servicoDoInteresse(txt(entrada.procedimento), procedimentos);
+  const duracao = servico?.duracaoPadrao || 60;
+  const periodo = (["manha", "tarde", "qualquer"].includes(txt(entrada.periodo)) ? txt(entrada.periodo) : "qualquer") as PeriodoHorario;
+  const profissionais = await profissionaisDoProcedimento(servico?.nome ?? null, agora);
+  if (profissionais.length === 0) return "Agenda sem profissional ativa: diga que a equipe passa os horários.";
+  const hoje = hojeSP(agora);
+  const datas: string[] = [];
+  for (let i = 1; i <= 21 && datas.length < 3; i += 1) {
+    const data = new Date(`${hoje}T12:00:00Z`);
+    data.setUTCDate(data.getUTCDate() + i);
+    if (data.getUTCDay() === diaSemana) datas.push(data.toISOString().slice(0, 10));
+  }
+  const config = await prisma.configuracaoClinica.findFirst({ select: { atendimentoIaHorarios: true } }).catch(() => null);
+  const padroes = lerHorariosPadrao(config?.atendimentoIaHorarios);
+  const linhas: string[] = [];
+  const semHorario: string[] = [];
+  for (const dataISO of datas) {
+    const resultados = await Promise.all(
+      profissionais.map((item) => calcularHorariosLivresSemana({ profissionalId: item.id, duracao, inicio: dataISO, periodo })),
+    );
+    const livres = new Set<string>();
+    for (const resultado of resultados) {
+      const dia = resultado.dias.find((item) => item.data === dataISO);
+      for (const hora of [...(dia?.colados ?? []), ...(dia?.horarios ?? [])]) livres.add(hora);
+    }
+    const preferidos = padroes.filter((hora) => livres.has(hora));
+    const horas = (preferidos.length ? preferidos : [...livres].sort()).slice(0, 3);
+    if (horas.length) linhas.push(`📅 *${diaParaCliente(dataISO, hoje)}* – ${juntarComOu(horas.map(horaFalada))}`);
+    else semHorario.push(diaParaCliente(dataISO, hoje));
+  }
+  const turno = periodo === "manha" ? " de manhã" : periodo === "tarde" ? " à tarde" : "";
+  const olhados = `Olhei ${NOME_DO_DIA[diaSemana]} (${datas.map((d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`).join(", ")}).`;
+  if (linhas.length === 0) {
+    return `${olhados} Nenhuma tem horário livre${turno} para ${servico?.nome ?? "o procedimento"} (dia fechado, bloqueado ou agenda cheia). Diga isso com essas datas, ofereça outro turno ou outro dia, ou passe para a equipe ver um encaixe.`;
+  }
+  return `${olhados}\nHorários livres${turno} para ${servico?.nome ?? "o procedimento"} (${duracao} min):\n${linhas.join("\n")}${
+    semHorario.length ? `\nSem horário${turno}: ${semHorario.join(", ")}.` : ""
+  }`;
+}
+
 async function horariosLivresTexto(
   entrada: Record<string, unknown>,
   procedimentos: Procedimento[],
   agora: Date,
 ): Promise<string> {
+  const diaSemana = DIAS_DA_SEMANA[txt(entrada.dia_da_semana)];
+  if (diaSemana) return horariosDoDiaDaSemana(diaSemana, entrada, procedimentos, agora);
   const servico = servicoDoInteresse(txt(entrada.procedimento), procedimentos);
   const duracao = servico?.duracaoPadrao || 60;
   const periodo = (["manha", "tarde", "qualquer"].includes(txt(entrada.periodo)) ? txt(entrada.periodo) : "qualquer") as PeriodoHorario;
