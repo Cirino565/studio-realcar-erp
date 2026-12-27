@@ -34,6 +34,9 @@ function LinhaDaCampanha({ campanha }: { campanha: AlertasAnuncios["campanhas"][
     <li className="text-xs leading-5">
       <strong>{campanha.nome}</strong>
       {desde}: {campanha.gasto > 0 ? `${reais(campanha.gasto)} de anúncio, ${clientes}${cada}${sobra}` : "sem gasto no período"}
+      {campanha.agendadasFuturas > 0 && campanha.previsaoPorCliente !== null
+        ? `; ${campanha.agendadasFuturas} agendada${campanha.agendadasFuturas === 1 ? "" : "s"} (se vierem: ${reais(campanha.previsaoPorCliente)} por cliente)`
+        : ""}
       {campanha.situacao === "ok" ? " — OK" : ""}
     </li>
   );

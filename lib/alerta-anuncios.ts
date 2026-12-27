@@ -51,6 +51,12 @@ export type NumerosCampanha = {
   custoPorCliente: number | null;
   resultado: number;
   agendadas: number;
+  /** Clientes do anuncio com horario marcado para frente (sem faltou/desmarcou). */
+  agendadasFuturas: number;
+  /** Anuncio dividido por pagas + agendadas: quanto cada cliente vai custar se as agendadas vierem. */
+  previsaoPorCliente: number | null;
+  /** Sinais recebidos no periodo (nao entram em "Entrou" ate o atendimento). */
+  sinais: number;
 };
 
 export type ResumoCampanhaAlerta = NumerosCampanha & {
@@ -133,7 +139,7 @@ export function limiteDaCampanha(valor: number | null | undefined) {
 
 export type DadosJanela = {
   movimentos: MovimentosCampanha;
-  leads: Array<{ campanhaId: number | null; etapa: string; createdAt: Date; cliquePago: boolean }>;
+  leads: Array<{ campanhaId: number | null; etapa: string; createdAt: Date; cliquePago: boolean; agendadoFuturo: boolean }>;
   clientes: Array<{ id: number; campanhaAquisicaoId: number | null; createdAt: Date; porIndicacao: boolean }>;
   /** Por campanha e cliente: o que a pessoa trouxe (bruto, liquido e custo do atendimento). */
   vendasPorCliente: Array<{
@@ -212,6 +218,7 @@ async function calcularComDados(
 
 export type LinhaDaSemana = NumerosCampanha & {
   nome: string;
+  limite: number;
   /** Quando a campanha so conta a partir de uma data dentro da semana. */
   medindoDesde?: string | null;
   situacao: SituacaoCampanha;
@@ -230,13 +237,14 @@ export async function resumoDaSemana(agora: Date = new Date()): Promise<{ de: st
   const ate = somarDias(hoje, -1);
   const { alertas, dados } = await calcularComDados(agora);
   globalThis.__alertasAnuncios = { dia: hoje, dados: alertas };
-  const vazio = { gasto: 0, clientes: 0, custoPorCliente: null, resultado: 0, agendadas: 0 };
+  const vazio = { gasto: 0, clientes: 0, custoPorCliente: null, resultado: 0, agendadas: 0, agendadasFuturas: 0, previsaoPorCliente: null, sinais: 0 };
   const linhas = alertas.campanhas.map((campanha) => {
     const deCampanha = inicioDaMedicao(de, campanha.medirDesde);
     return {
     ...(dados && deCampanha <= ate ? numerosDaCampanha(campanha.campanhaId, deCampanha, ate, dados) : vazio),
     medindoDesde: deCampanha > de ? deCampanha : null,
     nome: campanha.nome,
+    limite: campanha.limite,
     situacao: campanha.situacao,
     alertas: campanha.alertas,
     googleIncompleto: campanha.googleIncompleto,
@@ -257,13 +265,31 @@ export function numerosDaCampanha(campanhaId: number, de: string, ate: string, d
     clientes: dados.clientes,
   });
   const gasto = arredondar(m.custoReal);
+  // Agendadas para frente: lead do clique pago desta campanha (chegou no
+  // periodo) com horario marcado que ainda nao aconteceu. Faltou, desmarcou ou
+  // cancelou sai da conta na hora.
+  const agendadasFuturas = dados.leads.filter((lead) => {
+    const tempo = lead.createdAt.getTime();
+    return lead.campanhaId === campanhaId && lead.cliquePago && lead.agendadoFuturo && tempo >= inicio && tempo <= fim;
+  }).length;
+  const pessoas = m.clientes + agendadasFuturas;
+  const sinais = m.sinais;
   return {
     gasto,
     clientes: m.clientes,
     custoPorCliente: m.clientes > 0 ? arredondar(m.custoReal / m.clientes) : null,
     resultado: arredondar(m.resultado),
     agendadas: m.agendadas,
+    agendadasFuturas,
+    previsaoPorCliente: agendadasFuturas > 0 && pessoas > 0 ? arredondar(m.custoReal / pessoas) : null,
+    sinais: arredondar(sinais),
   };
+}
+
+/** "Se as agendadas vierem: R$ 95,00 por cliente (limite R$ 130,00)." */
+export function textoPrevisao(n: NumerosCampanha, limite: number) {
+  if (n.previsaoPorCliente === null) return "";
+  return `Se as agendadas vierem: ${formatarReais(n.previsaoPorCliente)} por cliente (limite ${formatarReais(limite)}).`;
 }
 
 export function alertasDaCampanha(
@@ -280,16 +306,27 @@ export function alertasDaCampanha(
   const reais = formatarReais;
   const lista: AlertaAnuncio[] = [];
 
+  const previsao = textoPrevisao(n, limite);
+  const agendadasTexto = `${n.agendadasFuturas} agendada${n.agendadasFuturas === 1 ? "" : "s"}`;
+
   if (n.clientes === 0) {
     if (n.gasto > GASTO_SEM_CLIENTE) {
-      lista.push({
-        ...base,
-        nivel: "vermelho",
-        titulo: "Gastou e ninguém fechou",
-        motivo: `${reais(n.gasto)} de anúncio ${periodo} e nenhuma cliente paga${
-          n.agendadas > 0 ? ` (${n.agendadas} agendada${n.agendadas === 1 ? "" : "s"}, ainda sem pagar)` : ""
-        }.`,
-      });
+      if (n.agendadasFuturas > 0) {
+        // Tem gente marcada: ainda nao da para dizer que ninguem fechou.
+        lista.push({
+          ...base,
+          nivel: "amarelo",
+          titulo: "Ainda sem atendimento",
+          motivo: `Gastou ${reais(n.gasto)} ${periodo}, ainda sem atendimento, mas com ${agendadasTexto}. ${previsao}`,
+        });
+      } else {
+        lista.push({
+          ...base,
+          nivel: "vermelho",
+          titulo: "Gastou e ninguém fechou",
+          motivo: `${reais(n.gasto)} de anúncio ${periodo}, nenhuma cliente paga e ninguém agendado.`,
+        });
+      }
     }
     return lista;
   }
@@ -297,6 +334,18 @@ export function alertasDaCampanha(
   const porCliente = n.custoPorCliente ?? 0;
   const passouLimite = porCliente > limite;
   const sobraNegativa = n.gasto > 0 && n.resultado < 0;
+  // Passou do limite so por enquanto: com as agendadas fica dentro.
+  const agendadasSalvam =
+    passouLimite && !sobraNegativa && n.previsaoPorCliente !== null && n.previsaoPorCliente <= limite;
+  if (agendadasSalvam) {
+    lista.push({
+      ...base,
+      nivel: "amarelo",
+      titulo: "Acima do limite por enquanto",
+      motivo: `Cada cliente paga custou ${reais(porCliente)} de anúncio (limite ${reais(limite)}), mas há ${agendadasTexto}. ${previsao}`,
+    });
+    return lista;
+  }
   if (passouLimite || sobraNegativa) {
     const partes: string[] = [];
     if (passouLimite) partes.push(`cada cliente custou ${reais(porCliente)} de anúncio (seu limite é ${reais(limite)})`);
@@ -307,7 +356,7 @@ export function alertasDaCampanha(
       titulo: "Pause este anúncio",
       motivo: `${primeiraMaiuscula(partes.join("; e "))}. Foram ${reais(n.gasto)} de anúncio e ${n.clientes} cliente${
         n.clientes === 1 ? "" : "s"
-      } ${periodo}.`,
+      } ${periodo}.${previsao ? ` ${previsao}` : ""}`,
     });
     return lista;
   }
@@ -331,7 +380,7 @@ export function alertasDaCampanha(
       ...base,
       nivel: "amarelo",
       titulo: "Chegando no limite",
-      motivo: `Cada cliente está custando ${reais(porCliente)} de anúncio; o seu limite é ${reais(limite)}.`,
+      motivo: `Cada cliente está custando ${reais(porCliente)} de anúncio; o seu limite é ${reais(limite)}.${previsao ? ` ${previsao}` : ""}`,
     });
   }
   return lista;
@@ -370,8 +419,12 @@ export async function carregarMovimentosDoPeriodo(ids: number[] | null, de: stri
   return carregarJanela(ids, de, ate);
 }
 
+// Faltou, desmarcou, cancelou ou ja atendida: nao e agendada para frente.
+const STATUS_FORA_DA_AGENDA = new Set(["Atendido", "Cancelado", "Faltou", "Desmarcado", "Remarcado"]);
+
 async function carregarJanela(ids: number[] | null, de: string, ate: string): Promise<DadosJanela> {
   const { inicio, fim } = limitesDoPeriodo(de, ate);
+  const inicioDeHoje = new Date(limitesDoPeriodo(hojeNoFuso(), hojeNoFuso()).inicio);
   const daCampanha = ids ? { in: ids } : { not: null };
   const intervalo = { gte: new Date(inicio), lte: new Date(fim) };
   const [{ todos: idsPagos, porIndicacao }, vendas, lancamentos, leads] = await Promise.all([
@@ -417,7 +470,14 @@ async function carregarJanela(ids: number[] | null, de: string, ate: string): Pr
     }),
     prisma.lead.findMany({
       where: { campanhaId: daCampanha, createdAt: intervalo },
-      select: { campanhaId: true, etapa: true, createdAt: true, gclid: true, origem: true },
+      select: {
+        campanhaId: true,
+        etapa: true,
+        createdAt: true,
+        gclid: true,
+        origem: true,
+        agendamento: { select: { data: true, status: true, aguardandoRemarcacao: true } },
+      },
     }),
   ]);
 
@@ -492,6 +552,12 @@ async function carregarJanela(ids: number[] | null, de: string, ate: string): Pr
       etapa: lead.etapa,
       createdAt: lead.createdAt,
       cliquePago: leadTeveCliquePago(lead),
+      agendadoFuturo: Boolean(
+        lead.agendamento &&
+          !lead.agendamento.aguardandoRemarcacao &&
+          !STATUS_FORA_DA_AGENDA.has(lead.agendamento.status) &&
+          lead.agendamento.data.getTime() >= inicioDeHoje.getTime(),
+      ),
     })),
     clientes: clientesBase.map((cliente) => ({
       id: cliente.id,

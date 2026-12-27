@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { agoraSaoPaulo, inicioDia } from "@/lib/aniversario-automatico";
-import { formatarReais, resumoDaSemana, type LinhaDaSemana } from "@/lib/alerta-anuncios";
+import { formatarReais, resumoDaSemana, textoPrevisao, type LinhaDaSemana } from "@/lib/alerta-anuncios";
 import { enviarPush } from "@/lib/push";
 import {
   enviarModeloTextoLongo,
@@ -65,7 +65,11 @@ function linhaDaCampanha(linha: LinhaDaSemana) {
   const cada = linha.custoPorCliente === null ? "" : `, ${formatarReais(linha.custoPorCliente)} cada`;
   const google = linha.googleIncompleto ? " (gasto do Google pode estar incompleto)" : "";
   const desde = linha.medindoDesde ? ` (desde ${diaCurto(linha.medindoDesde)})` : "";
-  return `${linha.nome}${desde}: gastou ${formatarReais(linha.gasto)}, ${clientes}${cada}. ${situacaoEmTexto(linha)}${google}`;
+  const agendadas =
+    linha.agendadasFuturas > 0
+      ? ` ${linha.agendadasFuturas} agendada${linha.agendadasFuturas === 1 ? "" : "s"}; ${textoPrevisao(linha, linha.limite).replace(/^Se/, "se")}`
+      : "";
+  return `${linha.nome}${desde}: gastou ${formatarReais(linha.gasto)}, ${clientes}${cada}.${agendadas} ${situacaoEmTexto(linha)}${google}`;
 }
 
 export function montarResumoAnuncios(de: string, ate: string, linhas: LinhaDaSemana[]) {

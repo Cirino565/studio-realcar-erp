@@ -81,6 +81,8 @@ export type MetricasPeriodo = {
   agendadas: number;
   // Custo dos atendimentos vendidos (material e tempo + produtos).
   custoAtendimentos: number;
+  /** Sinais recebidos no periodo (nao entram em "Entrou" ate o atendimento). */
+  sinais: number;
   // So cairam na pagina da campanha (sem clique pago): nao entram nos numeros.
   leadsSoPagina: number;
   clientesSoPagina: number;
@@ -101,6 +103,7 @@ export type MetricasPeriodo = {
 };
 
 export const METRICAS_PERIODO_VAZIAS: MetricasPeriodo = {
+  sinais: 0,
   leads: 0,
   convertidos: 0,
   clientes: 0,
@@ -222,6 +225,16 @@ export function calcularMetricasPeriodo({
       item.tipo === "SAIDA" &&
       dentro(item.data, inicio, fim),
   );
+  const sinais = movimentos.lancamentos
+    .filter(
+      (item) =>
+        item.campanhaId === campanhaId &&
+        item.tipo === "ENTRADA" &&
+        item.contaNaReceita === false &&
+        item.cliquePago !== false &&
+        dentro(item.data, inicio, fim),
+    )
+    .reduce((total, item) => total + item.valor, 0);
   const leadsDaPaginaNoPeriodo = leads.filter(
     (lead) => lead.campanhaId === campanhaId && dentro(lead.createdAt, inicio, fim),
   );
@@ -293,6 +306,7 @@ export function calcularMetricasPeriodo({
   const custoAtendimentos = soma(vendas, (venda) => Math.max(0, venda.custoAtendimento ?? 0));
 
   return {
+    sinais,
     leads: leadsNoPeriodo.length,
     convertidos: leadsNoPeriodo.filter((lead) => lead.etapa === "Convertido").length,
     clientes: pessoas.size - pagantesPorIndicacao,

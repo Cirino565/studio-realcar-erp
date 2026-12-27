@@ -3227,6 +3227,11 @@ function CartaoCampanha({ campanha, m, gasto30, gastoGoogle, googleIncompleto = 
             Custo dos atendimentos (material, tempo e produtos) <strong className="text-rose-200">{formatarMoeda(m.custoAtendimentos)}</strong>
           </p>
         ) : null}
+        {m.sinais > 0 ? (
+          <p className="pl-[60px] text-xs text-slate-500" title="Sinal de agendamento: só entra em Entrou quando a cliente for atendida">
+            Sinais recebidos: <strong className="text-slate-300">{formatarMoeda(m.sinais)}</strong> (entram quando a cliente for atendida)
+          </p>
+        ) : null}
         {veredicto ? <p className={`pl-[60px] text-xs font-semibold ${veredicto.classe}`}>{veredicto.texto}</p> : null}
       </div>
 
