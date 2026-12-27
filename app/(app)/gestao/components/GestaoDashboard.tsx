@@ -145,9 +145,9 @@ function MetricCard({
   );
 }
 
-function formatarRoas(valor: number | null) {
+function formatarRetorno(valor: number | null) {
   if (valor === null) return "—";
-  return `${valor.toFixed(2).replace(".", ",")}x`;
+  return formatarMoeda(valor);
 }
 
 function CampanhaLinha({ campanha }: { campanha: GestaoCampanhaResultado }) {
@@ -164,29 +164,30 @@ function CampanhaLinha({ campanha }: { campanha: GestaoCampanhaResultado }) {
             <p className="mt-0.5 text-xs text-slate-500">{campanha.canal}</p>
           ) : null}
         </div>
-        <span
-          className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${
-            positivo
-              ? "bg-emerald-50 text-emerald-700"
-              : "bg-rose-50 text-rose-700"
-          }`}
-        >
-          {formatarMoeda(campanha.resultado)}
-        </span>
+        {campanha.semGasto ? (
+          <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-right text-xs font-bold text-slate-500">
+            Sem gasto no período, venda de cliente antiga
+          </span>
+        ) : (
+          <span
+            className={`shrink-0 rounded-full px-2.5 py-1 text-right text-xs font-bold ${
+              positivo
+                ? "bg-emerald-50 text-emerald-700"
+                : "bg-rose-50 text-rose-700"
+            }`}
+          >
+            <span className="block text-[10px] font-semibold opacity-80">
+              Sobrou depois de tudo
+            </span>
+            {formatarMoeda(campanha.resultado)}
+          </span>
+        )}
       </div>
 
       <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
         <div>
           <p className="font-semibold uppercase tracking-[0.08em] text-slate-400">
-            Investido
-          </p>
-          <p className="mt-0.5 font-bold text-slate-700">
-            {formatarMoeda(campanha.investimento)}
-          </p>
-        </div>
-        <div>
-          <p className="font-semibold uppercase tracking-[0.08em] text-slate-400">
-            Receita
+            Entrou
           </p>
           <p className="mt-0.5 font-bold text-slate-700">
             {formatarMoeda(campanha.receitaBruta)}
@@ -194,24 +195,26 @@ function CampanhaLinha({ campanha }: { campanha: GestaoCampanhaResultado }) {
         </div>
         <div>
           <p className="font-semibold uppercase tracking-[0.08em] text-slate-400">
-            Só serviço
+            Anúncio + impostos
           </p>
           <p className="mt-0.5 font-bold text-slate-700">
-            {formatarMoeda(campanha.receitaServico)}
+            {formatarMoeda(campanha.investimento)}
           </p>
         </div>
         <div>
           <p className="font-semibold uppercase tracking-[0.08em] text-slate-400">
-            ROAS
+            Taxas + atendimentos
           </p>
           <p className="mt-0.5 font-bold text-slate-700">
-            {formatarRoas(campanha.roas)}
-            {campanha.roasServico !== null &&
-            campanha.receitaProduto > 0 ? (
-              <span className="ml-1 font-semibold text-slate-500">
-                (serv. {formatarRoas(campanha.roasServico)})
-              </span>
-            ) : null}
+            {formatarMoeda(campanha.taxas + campanha.custoAtendimentos)}
+          </p>
+        </div>
+        <div>
+          <p className="font-semibold uppercase tracking-[0.08em] text-slate-400">
+            Para cada R$ 1 gasto
+          </p>
+          <p className="mt-0.5 font-bold text-slate-700">
+            {campanha.retorno === null ? "—" : `voltou ${formatarRetorno(campanha.retorno)}`}
           </p>
         </div>
       </div>
@@ -730,7 +733,7 @@ export default function GestaoDashboard({ data }: Props) {
           <MetricCard
             title="Investimento em campanhas"
             value={formatarMoeda(data.marketing.investimentoRealizado)}
-            detail="Saídas pagas vinculadas a alguma campanha no período."
+            detail="Anúncio com impostos das campanhas que gastaram no período."
             icon={Megaphone}
             tone="violet"
             variation={data.marketing.variacaoInvestimento}
@@ -747,21 +750,21 @@ export default function GestaoDashboard({ data }: Props) {
             tone="blue"
           />
           <MetricCard
-            title="Resultado das campanhas"
+            title="Sobrou depois de tudo"
             value={formatarMoeda(data.marketing.resultado)}
-            detail="Receita líquida atribuída menos o investimento pago."
+            detail={`O que entrou menos anúncio com impostos, taxas e custo dos atendimentos (${formatarMoeda(
+              data.marketing.custoAtendimentos,
+            )}). Igual ao card de cada campanha.`}
             icon={data.marketing.resultado >= 0 ? TrendingUp : TrendingDown}
             tone={data.marketing.resultado >= 0 ? "emerald" : "rose"}
           />
           <MetricCard
-            title="Retorno por real investido"
-            value={formatarRoas(data.marketing.roas)}
-            detail={`Só com serviço: ${formatarRoas(
-              data.marketing.roasServico,
-            )}. ${
+            title="Para cada R$ 1 gasto"
+            value={data.marketing.retorno === null ? "—" : `voltou ${formatarRetorno(data.marketing.retorno)}`}
+            detail={`Já tirando taxas e custo dos atendimentos (abaixo de R$ 1,00 é prejuízo). ${
               data.marketing.custoPorClienteAdquirido === null
-                ? "Nenhuma cliente nova com campanha no período."
-                : `Custo por cliente nova: ${formatarMoeda(
+                ? "Nenhuma cliente do anúncio atendida e paga no período."
+                : `Anúncio por cliente paga: ${formatarMoeda(
                     data.marketing.custoPorClienteAdquirido,
                   )} em ${data.marketing.clientesAdquiridos} cliente(s).`
             }`}
@@ -773,14 +776,15 @@ export default function GestaoDashboard({ data }: Props) {
         <div className="premium-card mt-4 p-4 sm:p-5">
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
             <p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-500">
-              Como ler os dois retornos
+              Como ler
             </p>
             <p className="mt-2 text-sm leading-6 text-slate-600">
-              O retorno cheio inclui produto vendido junto com o atendimento. O
-              retorno só de serviço ignora esse extra e mostra o que a campanha
-              traz de forma repetível. Quando os dois estão longe um do outro,
-              boa parte do resultado veio de venda avulsa, que nem sempre se
-              repete no mês seguinte.
+              &quot;Sobrou depois de tudo&quot; é a mesma conta do card da
+              campanha no Marketing: o que entrou, menos anúncio com impostos,
+              taxas e o custo dos atendimentos (material, tempo e produtos). Só
+              contam clientes do clique pago. Campanha com venda mas sem gasto
+              no período aparece em cinza e fica fora do total: é cliente antiga
+              voltando, não lucro do anúncio deste período.
             </p>
             {data.marketing.receitaAtribuidaSemClassificacao > 0 ? (
               <p className="mt-2 text-xs leading-5 text-amber-700">

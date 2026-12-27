@@ -361,13 +361,23 @@ function maiorCliente(campanhaId: number, de: string, ate: string, dados: DadosJ
   return { ...maior, total, nome: primeiroNome(nome) };
 }
 
-async function carregarJanela(ids: number[], de: string, ate: string): Promise<DadosJanela> {
+/**
+ * Vendas, lancamentos e leads das campanhas num intervalo de dias, com as
+ * MESMAS regras do card da campanha (clique pago, sinal, custo do
+ * atendimento). ids = null: todas as campanhas. Usado tambem pela Gestao.
+ */
+export async function carregarMovimentosDoPeriodo(ids: number[] | null, de: string, ate: string): Promise<DadosJanela> {
+  return carregarJanela(ids, de, ate);
+}
+
+async function carregarJanela(ids: number[] | null, de: string, ate: string): Promise<DadosJanela> {
   const { inicio, fim } = limitesDoPeriodo(de, ate);
+  const daCampanha = ids ? { in: ids } : { not: null };
   const intervalo = { gte: new Date(inicio), lte: new Date(fim) };
   const [{ todos: idsPagos, porIndicacao }, vendas, lancamentos, leads] = await Promise.all([
     buscarAtribuicaoPaga(),
     prisma.venda.findMany({
-      where: { campanhaId: { in: ids }, situacao: { not: "CANCELADA" }, statusPagamento: "Pago", data: intervalo },
+      where: { campanhaId: daCampanha, situacao: { not: "CANCELADA" }, statusPagamento: "Pago", data: intervalo },
       select: {
         campanhaId: true,
         clienteId: true,
@@ -390,7 +400,7 @@ async function carregarJanela(ids: number[], de: string, ate: string): Promise<D
       },
     }),
     prisma.lancamento.findMany({
-      where: { campanhaId: { in: ids }, statusPagamento: "Pago", data: intervalo },
+      where: { campanhaId: daCampanha, statusPagamento: "Pago", data: intervalo },
       select: {
         campanhaId: true,
         clienteId: true,
@@ -406,7 +416,7 @@ async function carregarJanela(ids: number[], de: string, ate: string): Promise<D
       },
     }),
     prisma.lead.findMany({
-      where: { campanhaId: { in: ids }, createdAt: intervalo },
+      where: { campanhaId: daCampanha, createdAt: intervalo },
       select: { campanhaId: true, etapa: true, createdAt: true, gclid: true, origem: true },
     }),
   ]);

@@ -1,5 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { entradaEhSinal } from "@/lib/receita-campanha";
+import { carregarMovimentosDoPeriodo } from "@/lib/alerta-anuncios";
+import { calcularMetricasPeriodo, limitesDoPeriodo } from "@/app/(app)/marketing/periodo";
 import {
   CLIENTE_COM_CLIQUE_PAGO,
   buscarIdsClientesComCliquePago,
@@ -35,6 +37,16 @@ export type GestaoCampanhaResultado = {
   resultado: number;
   roas: number | null;
   roasServico: number | null;
+  /** Taxas da maquininha/pagamento. */
+  taxas: number;
+  /** Custo dos atendimentos (material, tempo e produtos). */
+  custoAtendimentos: number;
+  /** Clientes do anuncio atendidas e pagas no periodo (sem as indicadas). */
+  clientes: number;
+  /** Para cada R$ 1 de anuncio, quanto voltou ja tirando taxas e custo dos atendimentos. */
+  retorno: number | null;
+  /** Teve venda no periodo mas nenhum gasto: venda de cliente antiga. */
+  semGasto: boolean;
 };
 
 export type GestaoInsight = {
@@ -117,6 +129,9 @@ export type GestaoData = {
     resultado: number;
     roas: number | null;
     roasServico: number | null;
+    /** Para cada R$ 1 de anuncio, quanto voltou ja tirando taxas e custo dos atendimentos. */
+    retorno: number | null;
+    custoAtendimentos: number;
     campanhasComMovimento: number;
     clientesAdquiridos: number;
     custoPorClienteAdquirido: number | null;
@@ -1159,10 +1174,6 @@ export async function obterDadosGestao(
       ),
   );
 
-  const investimentoRealizado = somarValores(
-    lancamentosCampanhaPagos.filter((item) => item.tipo === "SAIDA"),
-    (item) => item.valor,
-  );
 
   const entradasCampanha = lancamentosCampanhaPagos.filter(
     (item) => item.tipo === "ENTRADA",
@@ -1213,64 +1224,17 @@ export async function obterDadosGestao(
     receitaBrutaAtribuida - (receitaServicoAtribuida + receitaProdutoAtribuida),
   );
 
-  const mapaCampanhas = new Map<number, GestaoCampanhaResultado>();
-
-  for (const item of lancamentosCampanhaPagos) {
-    const campanhaId = item.campanhaId as number;
-
-    const atual: GestaoCampanhaResultado = mapaCampanhas.get(campanhaId) ?? {
-      id: campanhaId,
-      nome: item.campanha?.nome?.trim() || `Campanha #${campanhaId}`,
-      canal: item.campanha?.canal?.trim() || null,
-      investimento: 0,
-      receitaBruta: 0,
-      receitaLiquida: 0,
-      receitaServico: 0,
-      receitaProduto: 0,
-      resultado: 0,
-      roas: null,
-      roasServico: null,
-    };
-
-    if (item.tipo === "SAIDA") {
-      atual.investimento += item.valor;
-    } else if (item.tipo === "ENTRADA") {
-      atual.receitaBruta += item.valor;
-      atual.receitaLiquida +=
-        item.valorLiquido ?? item.valor - item.taxaPagamento;
-    }
-
-    mapaCampanhas.set(campanhaId, atual);
-  }
-
-  for (const venda of vendasCampanhaPagas) {
-    const atual = mapaCampanhas.get(venda.campanhaId as number);
-    if (!atual) continue;
-
-    atual.receitaServico += venda.totalServicos;
-    atual.receitaProduto += venda.totalProdutos;
-  }
-
-  const campanhasResultado = Array.from(mapaCampanhas.values())
-    .map((campanha) => ({
-      ...campanha,
-      resultado: campanha.receitaLiquida - campanha.investimento,
-      roas:
-        campanha.investimento > 0
-          ? campanha.receitaBruta / campanha.investimento
-          : null,
-      roasServico:
-        campanha.investimento > 0
-          ? campanha.receitaServico / campanha.investimento
-          : null,
-    }))
-    .sort((a, b) => b.resultado - a.resultado)
-    .slice(0, 8);
-
+  // Cada campanha com a MESMA conta do card do Marketing: o que entrou, menos
+  // anuncio com impostos, menos taxas, menos o custo dos atendimentos.
+  const contaDasCampanhas = await contaDasCampanhasNoPeriodo(periodo.inicioISO, periodo.fimInclusivoISO);
+  const campanhasResultado = contaDasCampanhas.campanhas.slice(0, 8);
+  const clientesAdquiridosAnuncio = contaDasCampanhas.campanhas
+    .filter((item) => !item.semGasto)
+    .reduce((total, item) => total + item.clientes, 0);
   const custoPorClienteAdquirido =
-    clientesAdquiridosCampanha > 0
-      ? investimentoRealizado / clientesAdquiridosCampanha
-      : null;
+    clientesAdquiridosAnuncio > 0 ? contaDasCampanhas.investimento / clientesAdquiridosAnuncio : null;
+  void clientesAdquiridosCampanha;
+  void receitaLiquidaAtribuida;
 
   return {
     periodo: {
@@ -1349,26 +1313,31 @@ export async function obterDadosGestao(
       ),
     },
     marketing: {
-      investimentoRealizado,
-      receitaBrutaAtribuida,
-      receitaLiquidaAtribuida,
-      receitaServicoAtribuida,
-      receitaProdutoAtribuida,
+      investimentoRealizado: contaDasCampanhas.investimento,
+      receitaBrutaAtribuida: contaDasCampanhas.receitaBruta,
+      receitaLiquidaAtribuida: contaDasCampanhas.receitaLiquida,
+      receitaServicoAtribuida: contaDasCampanhas.receitaServico,
+      receitaProdutoAtribuida: contaDasCampanhas.receitaProduto,
       receitaAtribuidaSemClassificacao,
-      resultado: receitaLiquidaAtribuida - investimentoRealizado,
+      resultado: contaDasCampanhas.resultado,
       roas:
-        investimentoRealizado > 0
-          ? receitaBrutaAtribuida / investimentoRealizado
+        contaDasCampanhas.investimento > 0
+          ? contaDasCampanhas.receitaBruta / contaDasCampanhas.investimento
           : null,
       roasServico:
-        investimentoRealizado > 0
-          ? receitaServicoAtribuida / investimentoRealizado
+        contaDasCampanhas.investimento > 0
+          ? contaDasCampanhas.receitaServico / contaDasCampanhas.investimento
           : null,
-      campanhasComMovimento: mapaCampanhas.size,
-      clientesAdquiridos: clientesAdquiridosCampanha,
+      retorno:
+        contaDasCampanhas.investimento > 0
+          ? 1 + contaDasCampanhas.resultado / contaDasCampanhas.investimento
+          : null,
+      custoAtendimentos: contaDasCampanhas.custoAtendimentos,
+      campanhasComMovimento: contaDasCampanhas.campanhas.length,
+      clientesAdquiridos: clientesAdquiridosAnuncio,
       custoPorClienteAdquirido,
       variacaoInvestimento: variacaoPercentual(
-        investimentoRealizado,
+        contaDasCampanhas.investimento,
         investimentoAnterior,
       ),
       campanhas: campanhasResultado,
@@ -1388,5 +1357,71 @@ export async function obterDadosGestao(
       receitaPorCampanha,
     },
     insights: insights.slice(0, 6),
+  };
+}
+
+/**
+ * Conta das campanhas no periodo, igual ao card do Marketing
+ * (calcularMetricasPeriodo com os mesmos movimentos).
+ */
+async function contaDasCampanhasNoPeriodo(de: string, ate: string) {
+  const dados = await carregarMovimentosDoPeriodo(null, de, ate);
+  const ids = new Set<number>();
+  for (const venda of dados.movimentos.vendas) if (typeof venda.campanhaId === "number") ids.add(venda.campanhaId);
+  for (const item of dados.movimentos.lancamentos) if (typeof item.campanhaId === "number") ids.add(item.campanhaId);
+  const campanhasBase = ids.size
+    ? await prisma.campanhaMarketing.findMany({
+        where: { id: { in: [...ids] } },
+        select: { id: true, nome: true, canal: true },
+      })
+    : [];
+  const { inicio, fim } = limitesDoPeriodo(de, ate);
+  const campanhas: GestaoCampanhaResultado[] = campanhasBase
+    .map((campanha) => {
+      const m = calcularMetricasPeriodo({
+        campanhaId: campanha.id,
+        inicio,
+        fim,
+        movimentos: dados.movimentos,
+        leads: dados.leads,
+        clientes: dados.clientes,
+      });
+      const semGasto = m.custoReal <= 0 && m.receitaBruta > 0;
+      return {
+        id: campanha.id,
+        nome: campanha.nome?.trim() || `Campanha #${campanha.id}`,
+        canal: campanha.canal?.trim() || null,
+        investimento: m.custoReal,
+        receitaBruta: m.receitaBruta,
+        receitaLiquida: m.receitaLiquida,
+        receitaServico: m.receitaServico,
+        receitaProduto: m.receitaProduto,
+        resultado: m.resultado,
+        roas: m.roas,
+        roasServico: m.roasServico,
+        taxas: m.taxasPagamento,
+        custoAtendimentos: m.custoAtendimentos,
+        clientes: m.clientes,
+        retorno: m.custoReal > 0 ? 1 + m.resultado / m.custoReal : null,
+        semGasto,
+      };
+    })
+    .filter((campanha) => campanha.investimento > 0 || campanha.receitaBruta > 0)
+    .sort((a, b) => Number(a.semGasto) - Number(b.semGasto) || b.resultado - a.resultado);
+
+  // O total das campanhas so soma quem gastou no periodo: venda de cliente
+  // antiga (sem gasto) nao e lucro do anuncio deste periodo.
+  const comGasto = campanhas.filter((campanha) => !campanha.semGasto);
+  const soma = (campo: keyof Pick<GestaoCampanhaResultado, "investimento" | "receitaBruta" | "receitaLiquida" | "receitaServico" | "receitaProduto" | "resultado" | "custoAtendimentos">) =>
+    comGasto.reduce((total, campanha) => total + campanha[campo], 0);
+  return {
+    campanhas,
+    investimento: soma("investimento"),
+    receitaBruta: soma("receitaBruta"),
+    receitaLiquida: soma("receitaLiquida"),
+    receitaServico: soma("receitaServico"),
+    receitaProduto: soma("receitaProduto"),
+    resultado: soma("resultado"),
+    custoAtendimentos: soma("custoAtendimentos"),
   };
 }
