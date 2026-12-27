@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requirePermission } from "@/lib/auth";
+import { requireCurrentUser, requirePermission } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 export type CriarAuditoriaInput = {
@@ -19,13 +19,15 @@ function limparTexto(valor?: string) {
 }
 
 export async function registrarAuditoria(dados: CriarAuditoriaInput) {
+  // So quem esta logado registra (antes qualquer um de fora conseguia gravar).
+  const atual = await requireCurrentUser();
   await prisma.auditoria.create({
     data: {
       modulo: dados.modulo.trim(),
       acao: dados.acao.trim(),
       entidade: limparTexto(dados.entidade),
       entidadeId: limparTexto(dados.entidadeId),
-      usuario: limparTexto(dados.usuario) || "Sistema",
+      usuario: limparTexto(dados.usuario) || atual.email,
       detalhes: limparTexto(dados.detalhes),
     },
   });

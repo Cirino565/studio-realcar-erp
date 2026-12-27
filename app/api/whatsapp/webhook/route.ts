@@ -24,7 +24,7 @@ export async function POST(req: Request) {
   console.log(
     `[whatsapp-webhook] chegou aviso (assinatura: ${assinatura ? "sim" : "não"}, meta: ${
       req.headers.get("x-hub-signature-256") ? "sim" : "não"
-    }): ${corpo.slice(0, 1500)}`,
+    }): ${corpo.slice(0, 200)}`,
   );
 
   const valido = assinaturaTelnyxValida(corpo, assinatura, timestamp);

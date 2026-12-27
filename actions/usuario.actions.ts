@@ -2,6 +2,7 @@
 
 import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
+import { esquecerSenhasFracas } from "@/lib/senhas-fracas";
 
 import { requirePermission } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -95,6 +96,7 @@ export async function atualizarUsuario(dados: AtualizarUsuarioInput) {
   const usuarioAtual = await requirePermission("usuarios.gerenciar");
   const senha = validarSenha(dados.senha);
   const senhaData = senha ? { senha: await bcrypt.hash(senha, 10) } : {};
+  if (senha) esquecerSenhasFracas();
 
   const usuarioEditado = await prisma.usuario.update({
     where: { id: dados.id },

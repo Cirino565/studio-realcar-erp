@@ -25,6 +25,41 @@ function normalizarSenha(valor: FormDataEntryValue | null) {
   return typeof valor === "string" ? valor : "";
 }
 
+// Protecao contra quem tenta adivinhar senha: 5 erros seguidos para o mesmo
+// usuario (ou do mesmo aparelho/rede) travam novas tentativas por 15 minutos.
+const MAX_ERROS = 5;
+const TRAVA_MS = 15 * 60 * 1000;
+declare global {
+  var __errosLogin: Map<string, { erros: number; ate: number }> | undefined;
+}
+function errosLogin() {
+  globalThis.__errosLogin ??= new Map();
+  return globalThis.__errosLogin;
+}
+function travado(chaves: string[]) {
+  const agora = Date.now();
+  return chaves.some((chave) => {
+    const item = errosLogin().get(chave);
+    return Boolean(item && item.erros >= MAX_ERROS && item.ate > agora);
+  });
+}
+function anotarErro(chaves: string[]) {
+  const agora = Date.now();
+  const mapa = errosLogin();
+  for (const chave of chaves) {
+    const atual = mapa.get(chave);
+    const valido = atual && atual.ate > agora ? atual : { erros: 0, ate: 0 };
+    mapa.set(chave, { erros: valido.erros + 1, ate: agora + TRAVA_MS });
+  }
+  if (mapa.size > 5000) {
+    for (const [chave, item] of mapa) if (item.ate <= agora) mapa.delete(chave);
+  }
+}
+function limparErros(chaves: string[]) {
+  for (const chave of chaves) errosLogin().delete(chave);
+}
+const ERRO_LOGIN = "Usuário ou senha inválidos.";
+
 export async function login(_state: LoginState, formData: FormData) {
   const identificador = normalizarIdentificador(formData.get("usuario"));
   const senha = normalizarSenha(formData.get("senha"));
@@ -32,6 +67,15 @@ export async function login(_state: LoginState, formData: FormData) {
   if (!identificador || !senha) {
     return {
       erro: "Informe usuário e senha para acessar.",
+    };
+  }
+
+  const cabecalhos = await headers();
+  const ip = (cabecalhos.get("x-forwarded-for") || "").split(",")[0].trim() || "sem-ip";
+  const chavesTrava = [`u:${identificador.toLowerCase()}`, `ip:${ip}`];
+  if (travado(chavesTrava)) {
+    return {
+      erro: "Muitas tentativas erradas. Espere 15 minutos e tente de novo.",
     };
   }
 
@@ -67,19 +111,17 @@ export async function login(_state: LoginState, formData: FormData) {
 
   const user = usuariosEncontrados[0];
 
-  if (!user || user.status !== "Ativo") {
+  // Mesma mensagem para usuario inexistente, inativo ou senha errada: quem
+  // tenta adivinhar nao descobre quais usuarios existem.
+  const senhaValida = user ? await bcrypt.compare(senha, user.senha) : false;
+
+  if (!user || user.status !== "Ativo" || !senhaValida) {
+    anotarErro(chavesTrava);
     return {
-      erro: "Usuário não encontrado ou inativo.",
+      erro: ERRO_LOGIN,
     };
   }
-
-  const senhaValida = await bcrypt.compare(senha, user.senha);
-
-  if (!senhaValida) {
-    return {
-      erro: "Usuário ou senha inválidos.",
-    };
-  }
+  limparErros(chavesTrava);
 
   const token = await createSessionToken({
     uid: user.id,
@@ -105,8 +147,7 @@ export async function login(_state: LoginState, formData: FormData) {
     },
   });
 
-  const requestHeaders = await headers();
-  const userAgent = requestHeaders.get("user-agent");
+  const userAgent = cabecalhos.get("user-agent");
   const isMobile = isMobileUserAgent(userAgent);
   const isProfessional = user.cargo?.trim().toLowerCase() === "profissional";
 
