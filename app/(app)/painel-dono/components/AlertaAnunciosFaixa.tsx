@@ -21,12 +21,31 @@ function horaDoCalculo(iso: string) {
   }).format(new Date(iso));
 }
 
+const reais = (valor: number) =>
+  new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(valor);
+
+/** "Limpeza Instagram: R$ 643 de anúncio, 8 clientes, R$ 80 cada (limite R$ 130), sobrou R$ 527" */
+function LinhaDaCampanha({ campanha }: { campanha: AlertasAnuncios["campanhas"][number] }) {
+  const clientes = `${campanha.clientes} cliente${campanha.clientes === 1 ? "" : "s"}`;
+  const cada = campanha.custoPorCliente === null ? "" : `, ${reais(campanha.custoPorCliente)} cada (limite ${reais(campanha.limite)})`;
+  const sobra = campanha.clientes > 0 ? `, ${campanha.resultado >= 0 ? "sobrou" : "faltou"} ${reais(Math.abs(campanha.resultado))}` : "";
+  const desde = campanha.medirDesde && campanha.desde === campanha.medirDesde ? ` (desde ${diaCurto(campanha.desde)})` : "";
+  return (
+    <li className="text-xs leading-5">
+      <strong>{campanha.nome}</strong>
+      {desde}: {campanha.gasto > 0 ? `${reais(campanha.gasto)} de anúncio, ${clientes}${cada}${sobra}` : "sem gasto no período"}
+      {campanha.situacao === "ok" ? " — OK" : ""}
+    </li>
+  );
+}
+
 export default function AlertaAnunciosFaixa({ dados }: { dados: AlertasAnuncios | null }) {
   if (!dados || dados.campanhas.length === 0) return null;
   const vermelhos = dados.alertas.filter((alerta) => alerta.nivel === "vermelho");
   const amarelos = dados.alertas.filter((alerta) => alerta.nivel === "amarelo");
   const googleIncompleto = dados.campanhas.filter((campanha) => campanha.googleIncompleto);
   const comGasto = dados.campanhas.filter((campanha) => campanha.gasto > 0);
+  const semAlerta = dados.campanhas.filter((campanha) => campanha.alertas.length === 0 && !campanha.googleIncompleto);
   const rodape = `Últimos 14 dias (${diaCurto(dados.de)} a ${diaCurto(dados.ate)}), só clientes do clique pago e gasto com impostos. Calculado hoje às ${horaDoCalculo(dados.calculadoEm)}.`;
 
   if (vermelhos.length === 0 && amarelos.length === 0 && googleIncompleto.length === 0) {
@@ -34,10 +53,17 @@ export default function AlertaAnunciosFaixa({ dados }: { dados: AlertasAnuncios 
     return (
       <section className="flex items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
         <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-700" />
-        <p>
-          <strong>Anúncios dentro do limite.</strong>{" "}
-          <span className="text-xs text-emerald-800">{rodape}</span>
-        </p>
+        <div className="min-w-0">
+          <p>
+            <strong>Anúncios dentro do limite.</strong>{" "}
+            <span className="text-xs text-emerald-800">{rodape}</span>
+          </p>
+          <ul className="mt-1 space-y-0.5 text-emerald-900">
+            {dados.campanhas.map((campanha) => (
+              <LinhaDaCampanha key={campanha.campanhaId} campanha={campanha} />
+            ))}
+          </ul>
+        </div>
       </section>
     );
   }
@@ -101,6 +127,16 @@ export default function AlertaAnunciosFaixa({ dados }: { dados: AlertasAnuncios 
               </li>
             ))}
           </ul>
+          {semAlerta.length > 0 ? (
+            <div className="mt-2 rounded-2xl border border-emerald-100 bg-white px-3 py-2 text-emerald-900">
+              <p className="text-xs font-semibold">Sem alerta</p>
+              <ul className="mt-0.5 space-y-0.5">
+                {semAlerta.map((campanha) => (
+                  <LinhaDaCampanha key={campanha.campanhaId} campanha={campanha} />
+                ))}
+              </ul>
+            </div>
+          ) : null}
           <p className="mt-2 text-[11px] leading-4 text-slate-600">
             {rodape}{" "}
             <Link href="/marketing" className="font-semibold text-violet-700 underline">
