@@ -3992,10 +3992,17 @@ function PerdaLeadModal({
   // Os motivos vem do cadastro em Configuracoes. "Outro" fica sempre por
   // ultimo e nao e cadastravel - e a saida para o caso que nao se encaixa
   // em nenhum motivo existente.
+  // O que acontece depois (a ultima chamada automatica so sai para "Sem resposta").
+  const efeitoDoMotivo = (nome: string) => {
+    const chave = nome.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+    if (chave === "sem resposta") return "Sumiu e não respondeu: recebe a última chamada automática (1 vez).";
+    if (chave === "sem interesse") return "Disse que não quer: não recebe mais mensagem automática.";
+    return "";
+  };
   const motivos = [
     ...motivosCadastrados.map((item) => ({
       value: item.nome,
-      description: item.descricao || "",
+      description: [item.descricao || "", efeitoDoMotivo(item.nome)].filter(Boolean).join(" "),
       naoChamou: item.naoChamou,
     })),
     {

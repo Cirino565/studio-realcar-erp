@@ -226,3 +226,33 @@ export async function salvarModeloReativacao(dados: { servico: string | null; te
   revalidar();
   return { ok: true as const };
 }
+
+/**
+ * Leads marcados "Sem interesse" que so sumiram: passam para "Sem resposta"
+ * (e entram na ultima chamada automatica nos proximos dias, ate 10 por dia).
+ */
+export async function corrigirParaSemResposta(ids: number[]) {
+  const usuario = await requirePermission("marketing.gerenciar");
+  const lista = Array.from(new Set((Array.isArray(ids) ? ids : []).map(Number).filter((id) => Number.isInteger(id) && id > 0))).slice(0, 200);
+  if (lista.length === 0) return { ok: true as const, corrigidos: 0 };
+  // So corrige quem continua como candidato (evita mudar quem respondeu depois).
+  const { listarSemInteresseQueSumiram } = await import("@/lib/corrigir-sem-interesse");
+  const validos = new Set((await listarSemInteresseQueSumiram()).map((item) => item.id));
+  const escolhidos = lista.filter((id) => validos.has(id));
+  if (escolhidos.length === 0) return { ok: true as const, corrigidos: 0 };
+  const agora = new Date();
+  const resultado = await prisma.lead.updateMany({
+    where: { id: { in: escolhidos }, etapa: "Perdido", motivoPerda: "Sem interesse", reativacaoEnviadaEm: null },
+    data: { motivoPerda: "Sem resposta", perdidoEm: agora },
+  });
+  await prisma.leadInteracao.createMany({
+    data: escolhidos.map((leadId) => ({
+      leadId,
+      tipo: "Contato",
+      descricao: `Motivo corrigido de "Sem interesse" para "Sem resposta" por ${usuario.email} (não tinha respondido): entra na última chamada.`,
+    })),
+  });
+  revalidatePath("/marketing/reativacao");
+  revalidatePath("/marketing");
+  return { ok: true as const, corrigidos: resultado.count };
+}
