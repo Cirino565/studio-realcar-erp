@@ -13,6 +13,7 @@ import { obterAlertasAnuncios } from "@/lib/alerta-anuncios";
 
 import PainelDonoClient from "./components/PainelDonoClient";
 import AlertaAnunciosFaixa from "./components/AlertaAnunciosFaixa";
+import AbasPainelDono from "@/components/layout/AbasPainelDono";
 
 type PainelDonoPageProps = {
   searchParams?:
@@ -64,6 +65,7 @@ export default async function PainelDonoPage({ searchParams }: PainelDonoPagePro
 
   return (
     <div className="min-w-0 space-y-5 pb-4">
+      <AbasPainelDono ativa="resumo" />
       <AlertaAnunciosFaixa dados={alertasAnuncios} />
       <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">

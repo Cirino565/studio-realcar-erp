@@ -11,8 +11,6 @@ import {
   CalendarClock,
   CalendarX,
   ChevronRight,
-  FileBarChart2,
-  Gauge,
   KeyRound,
   LayoutDashboard,
   Megaphone,
@@ -40,12 +38,6 @@ const mainMenus = [
     nome: "Painel do Dono",
     icon: PiggyBank,
     href: "/painel-dono",
-    permissao: "relatorios.visualizar",
-  },
-  {
-    nome: "Gestão",
-    icon: Gauge,
-    href: "/gestao",
     permissao: "relatorios.visualizar",
   },
   {
@@ -95,12 +87,6 @@ const mainMenus = [
     icon: Package,
     href: "/estoque",
     permissao: "estoque.visualizar",
-  },
-  {
-    nome: "Relatórios",
-    icon: FileBarChart2,
-    href: "/relatorios",
-    permissao: "relatorios.visualizar",
   },
   {
     nome: "Marketing",
@@ -173,7 +159,11 @@ type SidebarProps = {
   isAdmin?: boolean;
 };
 
+// Gestao e Relatorios agora sao abas do Painel do Dono.
+const ABAS_DO_PAINEL = ["/painel-dono", "/gestao", "/relatorios"];
+
 function isActive(pathname: string, href: string) {
+  if (href === "/painel-dono") return ABAS_DO_PAINEL.some((rota) => pathname === rota || pathname.startsWith(`${rota}/`));
   return pathname === href || (href !== "/" && pathname.startsWith(href));
 }
 

@@ -1,4 +1,5 @@
 import { requirePagePermission } from "@/lib/auth";
+import AbasPainelDono from "@/components/layout/AbasPainelDono";
 import RelatoriosClient from "./components/RelatoriosClient";
 import { prisma } from "@/lib/prisma";
 import type { RelatoriosData } from "./types";
@@ -149,5 +150,10 @@ export default async function RelatoriosPage() {
     },
   };
 
-  return <RelatoriosClient data={data} />;
+  return (
+    <div className="min-w-0 space-y-4">
+      <AbasPainelDono ativa="relatorios" />
+      <RelatoriosClient data={data} />
+    </div>
+  );
 }

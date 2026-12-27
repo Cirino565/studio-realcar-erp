@@ -1,4 +1,5 @@
 import Link from "next/link";
+import AbasPainelDono from "@/components/layout/AbasPainelDono";
 import { ArrowLeft } from "lucide-react";
 
 import { requirePagePermission } from "@/lib/auth";
@@ -117,6 +118,7 @@ export default async function RelatorioProcedimentosPage({ searchParams }: { sea
 
   return (
     <div className="app-mobile-safe space-y-4 pb-6 sm:space-y-6 sm:pb-0">
+      <AbasPainelDono ativa="relatorios" />
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-white/[0.06] sm:rounded-3xl sm:p-7">
         <Link
           href="/relatorios"

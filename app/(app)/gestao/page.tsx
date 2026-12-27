@@ -9,7 +9,7 @@ import {
 } from "@/lib/gestao";
 
 import GestaoDashboard from "./components/GestaoDashboard";
-import AbasGestao from "./components/AbasGestao";
+import AbasPainelDono from "@/components/layout/AbasPainelDono";
 import CompararMeses from "./components/meses/CompararMeses";
 import { obterComparacaoMeses } from "@/lib/comparar-meses";
 
@@ -51,7 +51,7 @@ export default async function GestaoPage({ searchParams }: GestaoPageProps) {
     const meses = await obterComparacaoMeses(12);
     return (
       <div className="min-w-0 space-y-4 pb-6">
-        <AbasGestao ativa="meses" />
+        <AbasPainelDono ativa="meses" />
         <CompararMeses dados={meses} />
       </div>
     );
@@ -62,7 +62,7 @@ export default async function GestaoPage({ searchParams }: GestaoPageProps) {
 
   return (
     <div className="min-w-0 space-y-5 pb-4">
-      <AbasGestao ativa="periodo" />
+      <AbasPainelDono ativa="completa" />
 
       <section className="relative overflow-hidden rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 lg:p-6">
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(139,92,246,0.14),transparent_34%),radial-gradient(circle_at_bottom_left,rgba(14,165,233,0.10),transparent_30%)]" />
