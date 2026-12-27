@@ -482,7 +482,7 @@ export function templateDoAgendamentoSemSinal() {
 }
 
 /** Foto do predio (public/whatsapp) para o cabecalho do modelo "com foto". */
-export const CAMINHO_FOTO_PREDIO = "/whatsapp/como-chegar-studio.jpg";
+export const CAMINHO_FOTO_PREDIO = "/whatsapp/como-chegar-studio-entrada.jpg";
 
 export function enderecoPublicoDoCrm() {
   const configurado = (process.env.WHATSAPP_URL_PUBLICA || "").trim().replace(/\/+$/, "");
