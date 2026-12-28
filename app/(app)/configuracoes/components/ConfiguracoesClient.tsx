@@ -4,6 +4,7 @@ import Link from "next/link";
 import NumerosIgnorados, { type NumeroIgnoradoView } from "./NumerosIgnorados";
 import AtendenteVirtual, { type AtendenteVirtualView } from "./AtendenteVirtual";
 import WhatsappDonoAlertas, { type WhatsappDonoView } from "./WhatsappDonoAlertas";
+import OferecerHoje from "./OferecerHoje";
 import type * as React from "react";
 import { useMemo, useState, useTransition } from "react";
 import {
@@ -76,6 +77,7 @@ type Props = {
   numerosIgnorados?: NumeroIgnoradoView[];
   atendenteVirtual?: AtendenteVirtualView;
   whatsappDono?: WhatsappDonoView;
+  ofereceHoje?: boolean;
 };
 
 type FieldProps = {
@@ -1140,6 +1142,7 @@ export default function ConfiguracoesClient({
   numerosIgnorados = [],
   atendenteVirtual,
   whatsappDono,
+  ofereceHoje,
 }: Props) {
   const [activeTab, setActiveTab] = useState<ConfiguracoesTab>("clinica");
   // Busca dos cadastros auxiliares (origens, interesses, motivos, servicos).
@@ -1814,6 +1817,9 @@ export default function ConfiguracoesClient({
               </div>
             </section>
           )}
+          {activeTab === "mensagens" && atendenteVirtual && ofereceHoje !== undefined ? (
+            <OferecerHoje inicial={ofereceHoje} />
+          ) : null}
           {activeTab === "mensagens" && atendenteVirtual ? <AtendenteVirtual dados={atendenteVirtual} /> : null}
           {activeTab === "mensagens" && whatsappDono ? <WhatsappDonoAlertas dados={whatsappDono} /> : null}
 

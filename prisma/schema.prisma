@@ -849,6 +849,8 @@ model ConfiguracaoClinica {
   atendimentoIaInstrucoes String?
   // WhatsApp do dono para o resumo dos anuncios de toda segunda (vazio = telefone do administrador).
   whatsappDonoAlertas String?
+  // Atendente virtual oferece horario para o mesmo dia (desligar quando a equipe nao esta no Studio).
+  atendimentoIaOfereceHoje Boolean @default(true)
   // Horarios que a atendente oferece (so os livres). Vazio = qualquer livre.
   atendimentoIaHorarios String?  @default("09:00,11:00,14:00,16:00,18:00")
   moeda                 String   @default("BRL")

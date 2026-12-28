@@ -1,6 +1,7 @@
 import { requirePagePermission } from "@/lib/auth";
 import { lerEnsinadas } from "@/lib/conhecimento-ia";
 import { telefoneDoAdministrador } from "@/lib/resumo-anuncios";
+import { ofereceHorarioHoje } from "@/lib/oferecer-hoje";
 import { prisma } from "@/lib/prisma";
 import { modoAtendimentoIa } from "@/lib/whatsapp-api";
 import { MAX_POR_MES, respostasNoMes } from "@/lib/atendimento-ia";
@@ -120,6 +121,7 @@ export default async function ConfiguracoesPage() {
   const numeroConfigurado = await prisma
     .$queryRaw<Array<{ numero: string | null }>>`SELECT "whatsappDonoAlertas" AS "numero" FROM "ConfiguracaoClinica" ORDER BY "id" ASC LIMIT 1`
     .catch(() => [] as Array<{ numero: string | null }>);
+  const ofereceHoje = await ofereceHorarioHoje();
   const whatsappDono = {
     numero: numeroConfigurado[0]?.numero ?? "",
     doUsuario: dono,
@@ -148,6 +150,7 @@ export default async function ConfiguracoesPage() {
       numerosIgnorados={numerosIgnorados}
       atendenteVirtual={atendenteVirtual}
       whatsappDono={whatsappDono}
+      ofereceHoje={ofereceHoje}
     />
   );
 }

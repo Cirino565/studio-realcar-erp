@@ -99,3 +99,26 @@ export async function voltarAResponderTodas() {
   revalidatePath("/configuracoes");
   return { ok: true as const, quantas };
 }
+
+/** Configuracoes > Mensagens: a atendente oferece (ou nao) horario para hoje. */
+export async function salvarOfereceHoje(valor: boolean) {
+  const usuario = await requirePermission("configuracoes.gerenciar");
+  const oferece = Boolean(valor);
+  const existente = await prisma.configuracaoClinica.findFirst({ select: { id: true } });
+  const id = existente?.id ?? (await prisma.configuracaoClinica.create({ data: {}, select: { id: true } })).id;
+  await prisma.$executeRaw`UPDATE "ConfiguracaoClinica" SET "atendimentoIaOfereceHoje" = ${oferece} WHERE "id" = ${id}`;
+  await prisma.auditoria
+    .create({
+      data: {
+        modulo: "Configurações",
+        acao: oferece ? "Atendente virtual: oferece horário para hoje" : "Atendente virtual: não oferece horário para hoje",
+        entidade: "ConfiguracaoClinica",
+        entidadeId: String(id),
+        usuario: usuario.email,
+        detalhes: oferece ? "Ligado." : "Desligado.",
+      },
+    })
+    .catch(() => undefined);
+  revalidatePath("/configuracoes");
+  return { ok: true as const, oferece };
+}

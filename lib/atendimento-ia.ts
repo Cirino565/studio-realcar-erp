@@ -6,6 +6,7 @@ import { calcularHorariosLivresSemana } from "@/lib/horarios-livres-semana";
 import { diaParaCliente, horaFalada, juntarComOu, type PeriodoHorario } from "@/lib/horarios-livres";
 import { servicoDoInteresse } from "@/lib/procedimento-do-interesse";
 import { textoDiasFechados } from "@/lib/dias-fechados";
+import { ofereceHorarioHoje } from "@/lib/oferecer-hoje";
 import { lerEnsinadas, textoDoConhecimento, type Item as ItemConhecimento } from "@/lib/conhecimento-ia";
 import { instrucoesParaIa, lerInstrucoes } from "@/lib/instrucoes-ia";
 import { enviarTextoWhatsapp, finalTelefone, modoAtendimentoIa } from "@/lib/whatsapp-api";
@@ -367,11 +368,20 @@ async function responderAgora(chave: string, agora: Date): Promise<string> {
   const contexto = await montarContexto(conversa.numeroEnvio, agora);
   // Dias fechados (feriado e agenda bloqueada): nunca dizer que abre neles.
   const textoHorario = config?.horarioAtendimento || "";
-  const diasFechadosTexto = await textoDiasFechados(
-    hoje,
-    !/SAB=FECHADO/i.test(textoHorario),
-    /DOM=\d{2}:\d{2}-\d{2}:\d{2}/i.test(textoHorario),
-  ).catch(() => "");
+  const [diasFechadosBase, ofereceHoje] = await Promise.all([
+    textoDiasFechados(
+      hoje,
+      !/SAB=FECHADO/i.test(textoHorario),
+      /DOM=\d{2}:\d{2}-\d{2}:\d{2}/i.test(textoHorario),
+    ).catch(() => ""),
+    ofereceHorarioHoje(),
+  ]);
+  // "Oferecer horário para hoje" desligado em Configurações.
+  const diasFechadosTexto = ofereceHoje
+    ? diasFechadosBase
+    : [`HOJE (${hoje.slice(8, 10)}/${hoje.slice(5, 7)}): não oferecemos horário para hoje. Ofereça a partir de amanhã.`, diasFechadosBase]
+        .filter(Boolean)
+        .join("\n");
   const sistema = montarInstrucoes({
     config,
     contexto,
@@ -980,6 +990,9 @@ async function horariosLivresTexto(
     }
   }
   const hoje = hojeSP(agora);
+  // "Oferecer horário para hoje" desligado: hoje sai da lista.
+  const semHoje = !(await ofereceHorarioHoje());
+  if (semHoje) porDia.delete(hoje);
   // Horarios padrao do Studio (9h, 11h, 14h, 16h, 18h...): a agenda fica
   // organizada e sobra o almoco. So os que estao livres de verdade.
   const config = await prisma.configuracaoClinica.findFirst({ select: { atendimentoIaHorarios: true } }).catch(() => null);
@@ -1016,7 +1029,10 @@ async function horariosLivresTexto(
       if (doDia && doDia.size > 0) {
         escolhidos = [[inicio, pertoDeAtendimento(inicio, [...doDia]).slice(0, 2).sort()] as const, ...escolhidos];
       } else {
-        avisoDoDia = `No dia ${diaParaCliente(inicio, hojeSP(agora))} não há horário livre${periodo === "qualquer" ? "" : periodo === "manha" ? " de manhã" : " à tarde"}. `;
+        avisoDoDia =
+          semHoje && inicio === hoje
+            ? "Hoje não temos horário disponível. "
+            : `No dia ${diaParaCliente(inicio, hojeSP(agora))} não há horário livre${periodo === "qualquer" ? "" : periodo === "manha" ? " de manhã" : " à tarde"}. `;
       }
     }
   }
