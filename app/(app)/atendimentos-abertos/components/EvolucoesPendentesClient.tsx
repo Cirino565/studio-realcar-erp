@@ -10,6 +10,8 @@ import RegistrarEvolucaoPendenteModal, {
 
 type Props = {
   itensIniciais: EvolucaoPendenteItem[];
+  /** Dentro da tela "Em aberto" (sem cabeçalho de página). */
+  embutido?: boolean;
 };
 
 function normalizarBusca(valor: string) {
@@ -55,7 +57,7 @@ function estaAtrasada(pendenteDesde: string | undefined) {
   return dias >= 3;
 }
 
-export default function EvolucoesPendentesPageClient({ itensIniciais }: Props) {
+export default function EvolucoesPendentesPageClient({ itensIniciais, embutido = false }: Props) {
   const router = useRouter();
   const [resolvidos, setResolvidos] = useState<number[]>([]);
   const [selecionadoId, setSelecionadoId] = useState<number | null>(null);
@@ -94,7 +96,10 @@ export default function EvolucoesPendentesPageClient({ itensIniciais }: Props) {
   ).length;
 
   return (
-    <div className="app-mobile-safe space-y-4 pb-6 sm:space-y-6 sm:pb-0">
+    <div
+      id={embutido ? "evolucoes" : undefined}
+      className={embutido ? "scroll-mt-20 space-y-4" : "app-mobile-safe space-y-4 pb-6 sm:space-y-6 sm:pb-0"}
+    >
       <section className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-white/[0.06] sm:rounded-3xl sm:p-7">
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(217,119,6,0.12),transparent_36%)]" />
 
@@ -105,9 +110,15 @@ export default function EvolucoesPendentesPageClient({ itensIniciais }: Props) {
               Registro clínico
             </div>
 
-            <h1 className="mt-3 text-xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-3xl">
-              Evoluções pendentes
-            </h1>
+            {embutido ? (
+              <h2 className="mt-3 text-lg font-bold tracking-tight text-slate-900 dark:text-white sm:text-2xl">
+                Evoluções pendentes
+              </h2>
+            ) : (
+              <h1 className="mt-3 text-xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-3xl">
+                Evoluções pendentes
+              </h1>
+            )}
 
             <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-400">
               Todos os atendimentos finalizados que ainda esperam o registro

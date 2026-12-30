@@ -18,6 +18,8 @@ type AtendimentoAberto = {
 
 type Props = {
   itens: AtendimentoAberto[];
+  /** Dentro da tela "Em aberto" junto com as evoluções (sem cabeçalho de página). */
+  embutido?: boolean;
 };
 
 function normalizarBusca(valor: string) {
@@ -50,7 +52,7 @@ function diasParado(value: string) {
   return `${meses} ${meses === 1 ? "mês" : "meses"}`;
 }
 
-export default function AtendimentosAbertosClient({ itens }: Props) {
+export default function AtendimentosAbertosClient({ itens, embutido = false }: Props) {
   const [busca, setBusca] = useState("");
 
   const filtrados = useMemo(() => {
@@ -68,7 +70,10 @@ export default function AtendimentosAbertosClient({ itens }: Props) {
   const valorParado = itens.reduce((total, item) => total + item.valor, 0);
 
   return (
-    <div className="app-mobile-safe space-y-4 pb-6 sm:space-y-6 sm:pb-0">
+    <div
+      id={embutido ? "sem-desfecho" : undefined}
+      className={embutido ? "scroll-mt-20 space-y-4" : "app-mobile-safe space-y-4 pb-6 sm:space-y-6 sm:pb-0"}
+    >
       <section className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-white/[0.06] sm:rounded-3xl sm:p-7">
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(244,63,94,0.10),transparent_36%)]" />
 
@@ -79,9 +84,15 @@ export default function AtendimentosAbertosClient({ itens }: Props) {
               Pendências da agenda
             </div>
 
-            <h1 className="mt-3 text-xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-3xl">
-              Atendimentos em aberto
-            </h1>
+            {embutido ? (
+              <h2 className="mt-3 text-lg font-bold tracking-tight text-slate-900 dark:text-white sm:text-2xl">
+                Atendimentos sem desfecho
+              </h2>
+            ) : (
+              <h1 className="mt-3 text-xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-3xl">
+                Atendimentos em aberto
+              </h1>
+            )}
 
             <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-400">
               Horários que já passaram e continuam sem desfecho. Cada um

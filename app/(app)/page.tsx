@@ -866,6 +866,15 @@ export default async function Home() {
                 podeRegistrar={podeRegistrarEvolucao}
               />
             </div>
+
+            {itensEvolucaoPendente.length > 0 ? (
+              <Link
+                href="/atendimentos-abertos#evolucoes"
+                className="mt-3 inline-flex text-xs font-bold text-amber-700 hover:underline"
+              >
+                Ver todas em Em aberto →
+              </Link>
+            ) : null}
           </div>
 
           <div id="confirmacoes" className="premium-card p-4 sm:p-5">

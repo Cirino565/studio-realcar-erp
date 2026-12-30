@@ -53,12 +53,6 @@ const mainMenus = [
     permissao: "agenda.visualizar",
   },
   {
-    nome: "Evoluções",
-    icon: Activity,
-    href: "/evolucoes-pendentes",
-    permissao: "clientes.clinico",
-  },
-  {
     nome: "Retornos",
     icon: CalendarClock,
     href: "/retornos",
@@ -69,6 +63,8 @@ const mainMenus = [
     icon: CalendarX,
     href: "/atendimentos-abertos",
     permissao: "agenda.visualizar",
+    // Evoluções pendentes também ficam aqui; quem só cuida do clínico também vê.
+    ouPermissao: "clientes.clinico",
   },
   {
     nome: "Financeiro",
@@ -151,6 +147,7 @@ type MenuItem = {
   nome: string;
   href: string;
   permissao: string;
+  ouPermissao?: string;
   icon: ComponentType<{ className?: string }>;
 };
 
@@ -168,7 +165,11 @@ function isActive(pathname: string, href: string) {
 }
 
 function podeVerMenu(item: MenuItem, permissoes: string[], isAdmin?: boolean) {
-  return Boolean(isAdmin) || permissoes.includes(item.permissao);
+  return (
+    Boolean(isAdmin) ||
+    permissoes.includes(item.permissao) ||
+    (item.ouPermissao ? permissoes.includes(item.ouPermissao) : false)
+  );
 }
 
 function SidebarLink({
